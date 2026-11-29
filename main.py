@@ -58,6 +58,8 @@ except Exception as _e:
     print(f"[AVS] Warning: could not set up certifi CA bundle: {_e}")
 
 import model_lock
+import tempfiles
+import types
 import tkinter as tk
 from tkinter import messagebox, ttk, filedialog
 import threading
@@ -2738,7 +2740,7 @@ class AIApp:
     def _do_preview_inner(self, text, sid, gen=None):
         t0 = self._log_tts_job(text, sid, "Preview")
         try:
-            tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False); tmp.close()
+            tmp = types.SimpleNamespace(name=tempfiles.new_wav())
             self.preview_temp = tmp.name
             if self._curves.get("on"):
                 # curves are placed on a timeline built sentence by sentence;
@@ -3267,8 +3269,10 @@ def _do_download_missing(self):
             "xtts", False, "License declined"))
 
     # Install packages
+    failed = False
     for key in missing_pkgs:
-        self._install_pip_package(key)
+        if not self._install_pip_package(key):
+            failed = True
 
     # Download models
     for key in missing_models:
@@ -3277,12 +3281,10 @@ def _do_download_missing(self):
             label = ("Downloading XTTS-v2 (~1.8GB - this can take several "
                       "minutes, please don't close the app)...")
         self.root.after(0, lambda t=label: self._dl_label.config(text=t, fg=YELLOW))
-        self._do_download_model(key)
+        if not self._do_download_model(key):
+            failed = True
 
-    self._download_in_progress = False
-    self.root.after(0, lambda: self._dl_bar.stop())
-    self.root.after(0, lambda: self._dl_label.config(text="Done!", fg=GREEN))
-    self.root.after(0, self._check_models)
+    self._dl_finish(failed)
 
 
 def _download_one(self, key):
@@ -3300,17 +3302,25 @@ def _do_download_one(self, key):
         label = ("Downloading XTTS-v2 (~1.8GB - this can take several "
                   "minutes, please don't close the app)...")
     self.root.after(0, lambda t=label: self._dl_label.config(text=t, fg=YELLOW))
-    self._do_download_model(key)
+    ok = self._do_download_model(key)
+    self._dl_finish(not ok)
+
+
+def _dl_finish(self, failed):
+    """Stop the bar and show the outcome. A failure keeps its red error text
+    instead of being overwritten by a green "Done!"."""
     self._download_in_progress = False
     self.root.after(0, lambda: self._dl_bar.stop())
-    self.root.after(0, lambda: self._dl_label.config(text="Done!", fg=GREEN))
+    if not failed:
+        self.root.after(0, lambda: self._dl_label.config(text="Done!", fg=GREEN))
     self.root.after(0, self._check_models)
 
 
 def _do_download_model(self, key):
+    """Download/install one item. Returns True on success, False on failure."""
     try:
         if key in PKG_MAP:
-            self._install_pip_package(key)
+            return bool(self._install_pip_package(key))
         elif key == "whisper":
             import whisper
             whisper.load_model("small")
@@ -3347,11 +3357,13 @@ def _do_download_model(self, key):
 
             TTS_ENGINES[key].download(progress_cb=on_progress)
             self.root.after(0, lambda k=key: self._set_model_status(k, True, "Ready"))
+        return True
     except Exception as e:
         self.root.after(0, lambda k=key, err=str(e): self._set_model_status(
             k, False, "Failed"))
         self.root.after(0, lambda err=str(e): self._dl_label.config(
             text=f"Error: {err[:60]}", fg=RED))
+        return False
     finally:
         # Always leave the bar back in indeterminate mode for whatever
         # download/install comes next - not every download can report
@@ -4633,6 +4645,7 @@ AIApp._do_download_missing   = _do_download_missing
 AIApp._download_one          = _download_one
 AIApp._do_download_one       = _do_download_one
 AIApp._do_download_model     = _do_download_model
+AIApp._dl_finish             = _dl_finish
 AIApp._ensure_engine_tos      = _ensure_engine_tos
 
 
@@ -5216,7 +5229,8 @@ if __name__ == "__main__":
         _tok = str(_pr.get("api_token", "")).strip()
         if not _tok and not _allow:
             _tok = api_server.ensure_token(_prefs_path())
-        sys.exit(headless.run(_ApiBackend(None), _port, _tok, allow_no_key=_allow))
+        _rc = headless.run(_ApiBackend(None), _port, _tok, allow_no_key=_allow)
+        model_lock.exit_now(_rc)
     _hold = {}
     _state, _inst = autostart.claim_instance(
         lambda: _hold.get("app") and _hold["root"].after(0, _hold["app"]._show_window))
@@ -5227,3 +5241,4 @@ if __name__ == "__main__":
     app  = AIApp(root)
     _hold.update(root=root, app=app)
     root.mainloop()
+    model_lock.exit_now(0)   # skip interpreter teardown: avoids SIGABRT from live worker threads

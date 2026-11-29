@@ -21,3 +21,34 @@ def locked(fn):
         with LOCK:
             return fn(*a, **kw)
     return wrapper
+
+
+def wait_idle(timeout=15.0):
+    """Wait until no model job is running. True if idle, False on timeout."""
+    if LOCK.acquire(timeout=timeout):
+        LOCK.release()
+        return True
+    return False
+
+
+def exit_now(code=0, timeout=15.0):
+    """Leave the process without interpreter teardown.
+
+    Worker threads can still be inside onnxruntime or torch when the interpreter
+    exits; the C++ runtime then calls std::terminate and the process dies with
+    SIGABRT (exit 134). So wait for running jobs, flush, and skip teardown.
+    """
+    import os
+    import sys
+    wait_idle(timeout)
+    try:
+        import tempfiles
+        tempfiles.cleanup()
+    except Exception:
+        pass
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.flush()
+        except Exception:
+            pass
+    os._exit(code)
