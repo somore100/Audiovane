@@ -68,7 +68,7 @@ Name: "{commondesktop}\{#AppShortName}"; Filename: "{app}\{#AppExeName}"; IconFi
 ; The bundled Python is only needed by download_models.py, so install its
 ; packages (same pins as requirements.txt) only when a model download is chosen.
 Filename: "{app}\python\python.exe"; Parameters: "-m pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu"; StatusMsg: "Installing PyTorch (large download)..."; Flags: runhidden waituntilterminated; Tasks: install_models install_xtts
-Filename: "{app}\python\python.exe"; Parameters: "-m pip install ""certifi>=2026.10.18"" ""coqui-tts[codec]"" ""transformers>=4.46,<4.57"" openai-whisper"; StatusMsg: "Installing packages..."; Flags: runhidden waituntilterminated; Tasks: install_models install_xtts
+Filename: "{app}\python\python.exe"; Parameters: "-m pip install ""certifi>=2026.10.18"" ""coqui-tts[codec,languages]"" unidic-lite ""transformers>=4.46,<4.57"" openai-whisper"; StatusMsg: "Installing packages..."; Flags: runhidden waituntilterminated; Tasks: install_models install_xtts
 ; Download basic models if selected
 Filename: "{app}\python\python.exe"; Parameters: """{app}\download_models.py"" --whisper --vctk"; StatusMsg: "Downloading basic AI models (Whisper + VCTK, ~250MB)..."; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Tasks: install_models
 ; Download XTTS if selected  
