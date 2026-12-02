@@ -6,13 +6,38 @@
 
 Audiovane is a desktop app that puts text-to-speech, speech-to-text, subtitles, translation and a live voice changer behind one simple interface. It wraps open-source models, so you do not have to wrestle with each model, its dependencies and its command line separately.
 
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#1e1e2e"/>
+  <rect x="0" y="0" width="1280" height="8" fill="#89b4fa"/>
+  <g transform="translate(96,150)">
+    <polygon points="70,0 140,40 140,120 70,160 0,120 0,40" fill="#cccccc"/>
+    <polygon points="0,40 70,80 70,160 0,120" fill="#333333"/>
+    <polygon points="140,40 70,80 70,160 140,120" fill="#808080"/>
+    <polygon points="70,50 105,70 70,90 35,70" fill="#b0c4e8"/>
+    <polygon points="35,70 70,90 70,130 35,110" fill="#204478"/>
+    <polygon points="105,70 70,90 70,130 105,110" fill="#3770c8"/>
+  </g>
+  <text x="96" y="400" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" font-size="84" font-weight="700" fill="#cdd6f4">Command Vault</text>
+  <text x="96" y="470" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" font-size="36" fill="#a6adc8">Your frequently used terminal commands,</text>
+  <text x="96" y="516" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" font-size="36" fill="#a6adc8">finally organized in one desktop app.</text>
+  <rect x="760" y="120" width="420" height="300" rx="14" fill="#242438" stroke="#33344d" stroke-width="2"/>
+  <circle cx="790" cy="150" r="7" fill="#f38ba8"/><circle cx="814" cy="150" r="7" fill="#f9e2af"/><circle cx="838" cy="150" r="7" fill="#a6e3a1"/>
+  <g font-family="DejaVu Sans Mono, Consolas, monospace" font-size="24" fill="#cdd6f4">
+    <text x="790" y="215" fill="#a6e3a1">▶ Project status</text>
+    <text x="790" y="260">  Commit</text>
+    <text x="790" y="305">  Dev server  <tspan fill="#89b4fa">● running</tspan></text>
+    <text x="790" y="350">  Weekly cleanup</text>
+    <text x="790" y="395" fill="#a6adc8">  Backup notes</text>
+  </g>
+  <text x="96" y="590" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" font-size="26" fill="#89b4fa">Free and open source · Linux · Windows · macOS</text>
+</svg>
+
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![License](https://img.shields.io/badge/license-Source--Available%20v1.0-orange)
 ![Status](https://img.shields.io/badge/status-active%20development-green)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/somore100/audiovane?utm_source=readme&utm_medium=badge)
 
-<img width="817" height="695" alt="Audiovane" src="https://github.com/user-attachments/assets/bda9a7f6-6b42-42c5-9651-b0b3ad299cc3" />
 
 ## ✨ What it does
 
@@ -228,6 +253,9 @@ Audiovane is released under the **Audiovane Source-Available License v1.0**. [LI
 ## 👤 Author
 
 Created and maintained by **somore100**. If you build something interesting with Audiovane, feel free to share it!
+
+
+<img width="817" height="695" alt="Audiovane" src="https://github.com/user-attachments/assets/bda9a7f6-6b42-42c5-9651-b0b3ad299cc3" /><img width="1280" height="640" alt="social-preview" src="https://github.com/user-attachments/assets/8d89d29a-afdd-4b2e-92a7-1291954c2ed4" />
 
 <img width="817" height="695" alt="Audiovane screenshot" src="https://github.com/user-attachments/assets/8b3a1d86-9509-4504-9222-c439fbe0d950" />
 <img width="817" height="695" alt="Audiovane screenshot" src="https://github.com/user-attachments/assets/a7ccb209-ca22-44ea-b5dd-2b9000b077ae" />
