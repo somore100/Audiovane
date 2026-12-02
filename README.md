@@ -6,9 +6,6 @@
 
 Audiovane is a desktop app that puts text-to-speech, speech-to-text, subtitles, translation and a live voice changer behind one simple interface. It wraps open-source models, so you do not have to wrestle with each model, its dependencies and its command line separately.
 
-<img width="1280" height="640" alt="social-preview" src="https://github.com/user-attachments/assets/0f3520c6-4b19-4bbd-8bfd-48ed8d9fb170" />
-
-
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![License](https://img.shields.io/badge/license-Source--Available%20v1.0-orange)
