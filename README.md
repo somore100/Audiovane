@@ -12,7 +12,6 @@ Audiovane is a desktop app that puts text-to-speech, speech-to-text, subtitles, 
 ![Status](https://img.shields.io/badge/status-active%20development-green)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/somore100/audiovane?utm_source=readme&utm_medium=badge)
 
-
 ## ✨ What it does
 
 ### 🎙️ Text-to-Speech
