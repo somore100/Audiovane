@@ -79,6 +79,15 @@ This project uses the following open-source libraries and tools. We are grateful
 - **URL**: https://github.com/thewh1teagle/espeakng-loader
 - **Description**: Supplies the eSpeak NG library kokoro-onnx uses to turn text into phonemes
 
+## Model weights downloaded by the app
+
+### XTTS-v2 (model weights)
+- **License**: Coqui Public Model License (CPML), **not** an open-source license; non-commercial use unless you hold a commercial license from Coqui
+- **URL**: https://coqui.ai/cpml
+- **Description**: Multilingual speech model with voice cloning. Downloaded only after you accept the license in the app. Not bundled with Audiovane.
+
+Other models the app can download (the VCTK VITS voice via Coqui TTS, Whisper models, Vosk models) are under their own licenses; check each model's source before redistributing or using it commercially.
+
 ## System Dependencies
 
 ### FFmpeg

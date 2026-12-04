@@ -4,7 +4,28 @@
 
 **Speak, listen, translate and change your voice - with AI models that run on your own computer.**
 
-Audiovane is a desktop app that puts text-to-speech, speech-to-text, subtitles, translation and a live voice changer behind one simple interface. It wraps open-source models, so you do not have to wrestle with each model, its dependencies and its command line separately.
+Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, speech recognition, subtitles, translation and a live voice changer behind one simple interface, and exposes them to other programs through an **OpenAI-compatible local API** and an **MCP server**. It wraps open-source models (Kokoro, VCTK, XTTS-v2, Whisper, Vosk), so you do not have to wrestle with each model, its dependencies and its command line separately.
+
+**Documentation:** [Install](docs/LOCAL-INSTALLATION.md) · [Local API](docs/API.md) · [MCP server](docs/MCP.md) · [Voice changer](docs/VOICE-CHANGER.md) · [Privacy and what stays local](docs/PRIVACY.md) · [Contributing](CONTRIBUTING.md)
+
+### At a glance
+
+| Capability | Status | Local or online |
+|---|---|---|
+| Desktop app (Windows, Linux, macOS) | Available; Linux is tested most | Local |
+| Text-to-speech (Kokoro, VCTK, XTTS-v2) | Available | Local (CPU) |
+| Speech recognition (Whisper, Vosk) | Available | Local |
+| Voice cloning (XTTS-v2, from a reference recording) | Experimental, slow on CPU, non-commercial model license | Local |
+| Live voice changer, TTS pipeline | Available | Local |
+| Live Pitch shifting | Available | Local |
+| Neural voice conversion (RVC-style) | Not implemented | n/a |
+| Recorded-audio voice conversion | Not implemented | n/a |
+| Captions (SRT / VTT, word timing) | Available | Local (needs ffmpeg) |
+| Translator | Available | **Online** (Google Translate web endpoint) |
+| OpenAI-compatible REST API | Available | Local (127.0.0.1, key required) |
+| MCP server | Available | Local |
+| Headless mode (`--headless`), self-test (`--selftest`) | Available | Local |
+| GPU acceleration for speech generation | Not available in this version | n/a |
 
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
@@ -23,6 +44,8 @@ Three engines in one app - pick whichever suits the job:
 | **Kokoro** | Fast, natural speech, even on a CPU | 54 voices, 8 languages | ~120 MB |
 | **VCTK** | English with lots of choice | 100+ English voices, favourites and male/female filter | ~150 MB |
 | **XTTS-v2** | Many languages and voice cloning | 17 languages, preset speakers or a cloned voice | ~1.8 GB |
+
+XTTS-v2 is under Coqui's **CPML license, which does not allow commercial use** without a license from Coqui; the app asks you to accept it before downloading. Kokoro and VCTK have their own terms, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 Shape the result after it is generated:
 
@@ -46,7 +69,7 @@ Shape the result after it is generated:
 
 ### 🎭 Voice changer
 
-* **TTS pipeline:** your microphone is transcribed and re-spoken in the voice you choose (Kokoro, VCTK or XTTS), with its own "spoken language" setting or Whisper auto-detect
+* **TTS pipeline:** your microphone is transcribed and re-spoken in the voice you choose (Kokoro, VCTK or XTTS), with its own "spoken language" setting or Whisper auto-detect. This regenerates the speech: it is not neural voice conversion and does not keep your own timing or tone. Details: [docs/VOICE-CHANGER.md](docs/VOICE-CHANGER.md)
 * **Live Pitch:** instant pitch shifting with very low delay
 * Optional **virtual microphone** so call and chat apps can hear it (Linux, via PipeWire / PulseAudio)
 * Echo protection while your own speakers are on
@@ -60,13 +83,13 @@ Shape the result after it is generated:
 
 ## 🔒 Privacy
 
-Speech generation, speech recognition and the voice changer run **locally**. Nothing you type or say is sent to a server by them. Internet is only used to download models and for the Translator (your text goes to Google Translate).
+Speech generation, speech recognition and the voice changer run **locally**. Nothing you type or say is sent to a server by them. Internet is only used to download models and packages, for the Translator (your text goes to Google Translate), and when you press Send in *Leave Feedback*. See [docs/PRIVACY.md](docs/PRIVACY.md) for the full list and how to check it yourself.
 
 ## 📦 Installation
 
 ### Ready-made builds
 
-Builds for **Windows**, **Linux (AppImage)** and **macOS** are produced by GitHub Actions. Open the **Actions** tab, choose **Build All Platforms**, open the latest successful run and download the artifact for your system (or check the **Releases** page if a release has been published).
+Builds for **Windows**, **Linux (AppImage)** and **macOS** are produced by GitHub Actions. Download the file for your system from the **[Releases](https://github.com/somore100/Audiovane/releases)** page (installer for Windows, AppImage for Linux, zip for macOS, plus `SHA256SUMS.txt`). The installers have not been tested on a clean machine. Development builds are also available from the **Actions** tab (**Build All Platforms**).
 
 On first use open **Models & Setup** and download the models you want. They are stored on your computer.
 
@@ -92,7 +115,7 @@ System tools:
 | PortAudio | Microphone input |
 | `pactl` / `paplay` (PipeWire or PulseAudio) | The voice changer's virtual microphone on Linux |
 
-Where things live: models are stored in `./models/` when you run from source (packaged Linux builds use `~/.local/share/Audiovane/models`); settings are saved in a small `settings.json` in your user config folder.
+Where things live: models are stored in `./models/` when you run from source (packaged Linux builds use `~/.local/share/Audiovane/models`); settings (including the Local API key) are saved in `prefs.json` in your user config folder. More detail: [docs/LOCAL-INSTALLATION.md](docs/LOCAL-INSTALLATION.md).
 
 ## 🔌 Local API
 
@@ -207,7 +230,7 @@ On Windows run the same `--selftest` flag from a terminal; on macOS use `"/Appli
 
 ## 🤝 Contributing
 
-Contributions are welcome: bug reports, feature ideas, interface and documentation improvements, fixes, integrations and performance work. For a larger change, please open an issue first so the approach can be discussed before significant work begins.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and how to report a bug. Contributions are welcome: bug reports, feature ideas, interface and documentation improvements, fixes, integrations and performance work. For a larger change, please open an issue first so the approach can be discussed before significant work begins.
 
 ## ⚠️ Third-party models and software
 
