@@ -33,7 +33,7 @@ Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, sp
 ![Status](https://img.shields.io/badge/status-active%20development-green)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/somore100/audiovane?utm_source=readme&utm_medium=badge)
 
-<img width="817" height="695" alt="Audiovane" src="https://github.com/user-attachments/assets/bda9a7f6-6b42-42c5-9651-b0b3ad299cc3" />
+
 
 ## ✨ What it does
 
@@ -252,5 +252,9 @@ Audiovane is released under the **Audiovane Source-Available License v1.0**. [LI
 
 Created and maintained by **somore100**. If you build something interesting with Audiovane, feel free to share it!
 
+
+<img width="817" height="695" alt="Audiovane" src="https://github.com/user-attachments/assets/bda9a7f6-6b42-42c5-9651-b0b3ad299cc3" />
+
 <img width="817" height="695" alt="Audiovane screenshot" src="https://github.com/user-attachments/assets/8b3a1d86-9509-4504-9222-c439fbe0d950" />
 <img width="817" height="695" alt="Audiovane screenshot" src="https://github.com/user-attachments/assets/a7ccb209-ca22-44ea-b5dd-2b9000b077ae" />
+
