@@ -29,6 +29,7 @@ I found no analytics, telemetry or update check in the code. If you find one, pl
 * **Generated speech:** the output folder you chose in the app (the MCP server defaults to `~/Documents/Audiovane`, or `AVS_OUTPUT_DIR`).
 * **Models:** `./models/` when running from source; `~/.local/share/Audiovane/models` for packaged Linux builds.
 * **Settings and the API key:** `prefs.json` in the settings folder (Linux `~/.config/Audiovane/`, macOS `~/Library/Application Support/Audiovane/`, Windows `%APPDATA%\Audiovane\`). The API key is stored in this file, and the app restricts the file to your user account on Linux and macOS.
+* **Speech-to-text recordings:** only if you turn on *Save recording* (see below).
 * **Temporary files:** previews are played from temporary WAV files in your system temp folder.
 * **Log:** `app.log` in the settings folder.
 
@@ -36,7 +37,7 @@ I found no analytics, telemetry or update check in the code. If you find one, pl
 
 `app.log` holds what the app prints, with timestamps: engine and voice names, language, text *length*, timings and errors. The code logs the number of characters, not the text you typed. A cloned voice is logged by its file name. Check the log yourself with *Open log* before sharing it, since error messages can include file paths.
 
-The app does not save microphone audio by default.
+The app does not save microphone audio by default. In the speech-to-text tab, **Save recording** is an opt-in tick box: when it is on, the phrases that were recognized are written to a WAV file (one per listening session, never overwriting) in the folder shown next to it, `~/Audiovane Recordings` unless you change it. These files contain your voice, so treat them as private.
 
 ## How to check for yourself
 
