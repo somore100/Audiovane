@@ -37,7 +37,7 @@ I found no analytics, telemetry or update check in the code. If you find one, pl
 
 `app.log` holds what the app prints, with timestamps: engine and voice names, language, text *length*, timings and errors. The code logs the number of characters, not the text you typed. A cloned voice is logged by its file name. Check the log yourself with *Open log* before sharing it, since error messages can include file paths.
 
-The app does not save microphone audio by default. In the speech-to-text tab, **Save recording** is an opt-in tick box: when it is on, the phrases that were recognized are written to a WAV file (one per listening session, never overwriting) in the folder shown next to it, `~/Audiovane Recordings` unless you change it. These files contain your voice, so treat them as private.
+The app does not save microphone audio by default. In the speech-to-text tab, **Save recording** is an opt-in tick box: when it is on, the phrases that were recognized are written to a WAV file (one per listening session, never overwriting) in the folder shown next to it, `~/Documents/Audiovane/Recordings` unless you change it (an **Open folder** button shows it in your file manager). These files contain your voice, so treat them as private.
 
 ## How to check for yourself
 
