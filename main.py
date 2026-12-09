@@ -498,9 +498,30 @@ def _prefs_set(key, value):
         os.replace(tmp, path)
     except Exception: pass
 
+def _default_out_folder():
+    """Where generated speech goes until the user picks a folder: Documents/Audiovane on every OS
+    (the MCP server uses the same place)."""
+    return os.path.join(os.path.expanduser("~"), "Documents", "Audiovane")
+
 def _default_rec_folder():
     """Where 'Save recording' puts microphone recordings unless the user picks another folder."""
-    return os.path.join(os.path.expanduser("~"), "Audiovane Recordings")
+    return os.path.join(_default_out_folder(), "Recordings")
+
+def _open_folder(path):
+    """Show a folder in the system file manager (created if it does not exist yet).
+    Returns an error message, or None on success."""
+    try:
+        path = os.path.abspath(os.path.expanduser(str(path or "").strip()))
+        os.makedirs(path, exist_ok=True)
+        if sys.platform.startswith("win"):
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return None
+    except Exception as e:
+        return f"Could not open the folder: {e}"
 
 def persist_folder(v):    _prefs_set("last_folder", v)
 def persist_favorites(v): _prefs_set("favorites", sorted(v))
@@ -1668,11 +1689,13 @@ class AIApp:
         fldr = tk.Frame(f, bg=CARD); fldr.pack(fill="x", padx=2, pady=4)
         self._label(fldr, "Save to:").pack(side="left")
         self.save_path_var = tk.StringVar(
-            value=LAST_FOLDER if os.path.exists(LAST_FOLDER) else "")
+            value=LAST_FOLDER if LAST_FOLDER and os.path.exists(LAST_FOLDER) else _default_out_folder())
         tk.Entry(fldr, textvariable=self.save_path_var, bg=SURFACE, fg=FG,
                  insertbackground=BLUE, relief="flat",
                  font=("Segoe UI",9), width=46).pack(side="left", padx=6)
         self._btn(fldr, "Browse", self.browse_folder).pack(side="left")
+        self._btn(fldr, "Open folder", lambda: self._open_folder_ui(self.save_path_var.get()),
+                  color=SURFACE, padx=8).pack(side="left", padx=(4, 0))
 
         brow = tk.Frame(f, bg=CARD); brow.pack(pady=(6,2))
         self._btn(brow, "Preview",    self.preview_voice,  color=BLUE,  fg=BG, bold=True).pack(side="left", padx=5)
@@ -1845,6 +1868,8 @@ class AIApp:
                  insertbackground=BLUE, relief="flat", font=("Segoe UI",9),
                  width=34).pack(side="left", padx=6)
         self._btn(rec_row, "Browse", self._rec_browse, color=SURFACE, padx=8).pack(side="left")
+        self._btn(rec_row, "Open folder", lambda: self._open_folder_ui(self.rec_folder_var.get()),
+                  color=SURFACE, padx=8).pack(side="left", padx=(4, 0))
         self.rec_save_var.trace_add("write", lambda *_: _prefs_set("rec_save", bool(self.rec_save_var.get())))
         self.rec_folder_var.trace_add("write", lambda *_: _prefs_set("rec_folder", self.rec_folder_var.get().strip()))
         self._label(f, "Keeps your speech as a WAV file (one per Start, silence cut out). Off by "
@@ -2485,6 +2510,11 @@ class AIApp:
             self.fav_status.config(text=f"Added {name}!", fg=YELLOW)
         persist_favorites(self.favorites); self.refresh_voice_list()
         self.root.after(2000, lambda: self.fav_status.config(text=""))
+
+    def _open_folder_ui(self, path):
+        err = _open_folder(path)
+        if err:
+            messagebox.showerror("Open folder", err)
 
     def browse_folder(self):
         folder = filedialog.askdirectory()
