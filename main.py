@@ -66,6 +66,7 @@ import tempfile
 import time
 import urllib.request
 import urllib.parse
+import dialogs
 import json
 import traceback
 import speech_recognition as sr
@@ -497,6 +498,32 @@ def _prefs_set(key, value):
         with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(d, f, indent=1)
         os.replace(tmp, path)
     except Exception: pass
+
+def _default_out_folder():
+    """Where generated speech goes until the user picks a folder: Documents/Audiovane on every OS
+    (the MCP server uses the same place)."""
+    return os.path.join(os.path.expanduser("~"), "Documents", "Audiovane")
+
+def _default_rec_folder():
+    """Where 'Save recording' puts microphone recordings unless the user picks another folder."""
+    return os.path.join(_default_out_folder(), "Recordings")
+
+def _open_folder(path):
+    """Show a folder in the system file manager (created if it does not exist yet).
+    Returns an error message, or None on success."""
+    try:
+        path = os.path.abspath(os.path.expanduser(str(path or "").strip()))
+        os.makedirs(path, exist_ok=True)
+        if sys.platform.startswith("win"):
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env=dialogs.system_env())
+        return None
+    except Exception as e:
+        return f"Could not open the folder: {e}"
 
 def persist_folder(v):    _prefs_set("last_folder", v)
 def persist_favorites(v): _prefs_set("favorites", sorted(v))
@@ -1664,11 +1691,13 @@ class AIApp:
         fldr = tk.Frame(f, bg=CARD); fldr.pack(fill="x", padx=2, pady=4)
         self._label(fldr, "Save to:").pack(side="left")
         self.save_path_var = tk.StringVar(
-            value=LAST_FOLDER if os.path.exists(LAST_FOLDER) else "")
+            value=LAST_FOLDER if LAST_FOLDER and os.path.exists(LAST_FOLDER) else _default_out_folder())
         tk.Entry(fldr, textvariable=self.save_path_var, bg=SURFACE, fg=FG,
                  insertbackground=BLUE, relief="flat",
                  font=("Segoe UI",9), width=46).pack(side="left", padx=6)
         self._btn(fldr, "Browse", self.browse_folder).pack(side="left")
+        self._btn(fldr, "Open folder", lambda: self._open_folder_ui(self.save_path_var.get()),
+                  color=SURFACE, padx=8).pack(side="left", padx=(4, 0))
 
         brow = tk.Frame(f, bg=CARD); brow.pack(pady=(6,2))
         self._btn(brow, "Preview",    self.preview_voice,  color=BLUE,  fg=BG, bold=True).pack(side="left", padx=5)
@@ -1830,6 +1859,24 @@ class AIApp:
             f, _MIC_NOTE,
             fg=YELLOW, font=("Segoe UI",8))
         self._stt_note.pack(anchor="w", padx=2, pady=(2,2))
+
+        # Optional: keep the microphone audio as a WAV file (off by default; stays on this computer)
+        rec_row = tk.Frame(f, bg=CARD); rec_row.pack(fill="x", padx=2, pady=(0,2))
+        _rp = _prefs_load()
+        self.rec_save_var = tk.BooleanVar(value=bool(_rp.get("rec_save", False)))
+        self.rec_folder_var = tk.StringVar(value=str(_rp.get("rec_folder") or _default_rec_folder()))
+        ttk.Checkbutton(rec_row, text="Save recording", variable=self.rec_save_var).pack(side="left")
+        tk.Entry(rec_row, textvariable=self.rec_folder_var, bg=SURFACE, fg=FG,
+                 insertbackground=BLUE, relief="flat", font=("Segoe UI",9),
+                 width=34).pack(side="left", padx=6)
+        self._btn(rec_row, "Browse", self._rec_browse, color=SURFACE, padx=8).pack(side="left")
+        self._btn(rec_row, "Open folder", lambda: self._open_folder_ui(self.rec_folder_var.get()),
+                  color=SURFACE, padx=8).pack(side="left", padx=(4, 0))
+        self.rec_save_var.trace_add("write", lambda *_: _prefs_set("rec_save", bool(self.rec_save_var.get())))
+        self.rec_folder_var.trace_add("write", lambda *_: _prefs_set("rec_folder", self.rec_folder_var.get().strip()))
+        self._label(f, "Keeps your speech as a WAV file (one per Start, silence cut out). Off by "
+                       "default; files stay on this computer.",
+                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w", padx=2, pady=(0,2))
 
         st = tk.Frame(f, bg=CARD); st.pack(fill="x", padx=2, pady=(2,0))
         self.stt_dot      = tk.Label(st, text="●", bg=CARD, fg=FG_DIM, font=("Segoe UI",13))
@@ -2466,9 +2513,15 @@ class AIApp:
         persist_favorites(self.favorites); self.refresh_voice_list()
         self.root.after(2000, lambda: self.fav_status.config(text=""))
 
+    def _open_folder_ui(self, path):
+        err = _open_folder(path)
+        if err:
+            messagebox.showerror("Open folder", err)
+
     def browse_folder(self):
-        folder = filedialog.askdirectory()
-        if folder: self.save_path_var.set(folder); persist_folder(folder)
+        def chosen(folder):
+            self.save_path_var.set(folder); persist_folder(folder)
+        dialogs.pick_folder(self.root, self.save_path_var.get(), "Save speech to", chosen)
 
     def get_next_filename(self):
         folder = self.save_path_var.get()
@@ -2477,8 +2530,11 @@ class AIApp:
         i = 1
         while True:
             p = os.path.join(folder, f"ai_voice{i}.wav")
-            if not os.path.exists(p): return p
-            i += 1
+            try:
+                open(p, "xb").close()      # reserve the name now, so a second quick Save gets the next one
+                return p
+            except FileExistsError:
+                i += 1
 
     def _get_text(self):
         t = self.text_entry.get("1.0", tk.END).strip()
@@ -2813,6 +2869,11 @@ class AIApp:
             _col = YELLOW if "FAILED" in fx else GREEN
             self.root.after(0, lambda: self._set_tts_status(f"Saved! - {fx}", _col))
         except Exception as e:
+            try:
+                if os.path.getsize(out) == 0:       # drop the empty placeholder get_next_filename() reserved
+                    os.remove(out)
+            except OSError:
+                pass
             print(f"[AVS] Save failed: {e}")
             traceback.print_exc()
             if e.__cause__ is not None:
@@ -2846,7 +2907,56 @@ class AIApp:
             time.sleep(0.07)
         self.root.after(0, lambda: self.live_word_var.set(""))
 
+    def _rec_browse(self):
+        dialogs.pick_folder(self.root, self.rec_folder_var.get(), "Folder for saved recordings",
+                            self.rec_folder_var.set)
+
+    def _rec_write(self, audio, st):
+        """Append one recognized phrase (a speech_recognition AudioData, mic's own sample rate,
+        16-bit mono) to this capture loop's WAV file (`st` is the loop's own state dict, so two
+        loops never share a file). Silence between phrases is not kept. Opens the file lazily,
+        so a session with no speech leaves nothing behind. Never raises: a disk problem is
+        reported once and must not stop the transcription."""
+        if not self.rec_save_var.get() or st.get("failed"):
+            return
+        try:
+            import recorder
+            if st.get("rec") is None:
+                st["rec"] = recorder.PhraseRecorder(
+                    self.rec_folder_var.get().strip() or _default_rec_folder())
+            st["rec"].write(audio.get_raw_data(convert_width=2), audio.sample_rate)
+        except Exception as e:                      # noqa: BLE001
+            st["failed"] = True
+            print(f"[AVS] Save recording failed: {e!r}", flush=True)
+            self.root.after(0, lambda err=str(e): self._set_stt_status(
+                f"Could not save the recording: {err}", RED))
+
+    def _rec_close(self, st):
+        rec, st["rec"] = st.get("rec"), None
+        if rec is None:
+            return
+        try:
+            done = rec.close()
+            if done:
+                path, secs = done
+                print(f"[AVS] Recording saved: {path} ({secs:.0f}s)", flush=True)
+                self.root.after(0, lambda p=os.path.basename(path), s=secs: self._set_stt_status(
+                    f"Recording saved: {p} ({s:.0f}s)", GREEN))
+        except Exception as e:                      # noqa: BLE001
+            print(f"[AVS] Save recording failed: {e!r}", flush=True)
+
     def _listen_loop(self):
+        # Every Start / Continue / Overwrite begins a new loop with a new generation number. A
+        # previous loop may still be blocked in listen() (it has no timeout); when it wakes up
+        # it sees it is stale and ends without touching the transcript or the status line.
+        self._listen_gen = gen = getattr(self, "_listen_gen", 0) + 1
+        st = {}
+        try:
+            self._listen_loop_inner(gen, st)
+        finally:
+            self._rec_close(st)
+
+    def _listen_loop_inner(self, gen, st):
         engine    = self.stt_engine.get()
         lang_disp = self.stt_lang_var.get()
         mic_index = self._resolve_mic_index()
@@ -2882,11 +2992,14 @@ class AIApp:
             try:
                 with self._open_mic(mic_index) as source:
                     self.recognizer.adjust_for_ambient_noise(source, duration=0.5)
-                    while self.is_listening:
+                    while self.is_listening and gen == self._listen_gen:
                         try:
                             self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
                             self.root.after(0, lambda: self.live_word_var.set(""))
                             audio = self.recognizer.listen(source, phrase_time_limit=7)
+                            if gen != self._listen_gen:
+                                break              # a newer loop took over while this one waited
+                            self._rec_write(audio, st)
                             self.root.after(0, lambda: self._set_stt_status("Processing...", YELLOW))
                             raw = np.frombuffer(
                                 audio.get_raw_data(convert_rate=16000, convert_width=2),
@@ -2921,22 +3034,23 @@ class AIApp:
                 self.root.after(0, lambda: self._stt_set_state("idle"))
                 self.is_listening = False; return
 
-            rec = KaldiRecognizer(vosk_model, 16000); rec.SetWords(True)
             try:
                 with self._open_mic(mic_index) as source:
                     self.recognizer.adjust_for_ambient_noise(source, duration=0.5)
-                    while self.is_listening:
+                    while self.is_listening and gen == self._listen_gen:
                         try:
                             self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
                             self.root.after(0, lambda: self.live_word_var.set(""))
                             audio = self.recognizer.listen(source, phrase_time_limit=7)
+                            if gen != self._listen_gen:
+                                break              # a newer loop took over while this one waited
+                            self._rec_write(audio, st)
                             raw = audio.get_raw_data(convert_rate=16000, convert_width=2)
-                            if rec.AcceptWaveform(raw):
-                                result = json.loads(rec.Result())
-                                text = result.get("text","").strip()
-                            else:
-                                partial = json.loads(rec.PartialResult())
-                                text = partial.get("partial","").strip()
+                            # A fresh recognizer per phrase + FinalResult: PartialResult() of a
+                            # long-lived recognizer is cumulative and repeated the whole transcript.
+                            rec = KaldiRecognizer(vosk_model, 16000)
+                            rec.AcceptWaveform(raw)
+                            text = json.loads(rec.FinalResult()).get("text", "").strip()
                             if text:
                                 self._push_words(text)
                                 self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
@@ -2953,8 +3067,9 @@ class AIApp:
                 self.root.after(0, lambda: self._stt_set_state("idle"))
                 self.is_listening = False
 
-        self.root.after(0, lambda: self._set_stt_status("Idle", FG_DIM))
-        self.root.after(0, lambda: self.live_word_var.set(""))
+        if gen == self._listen_gen:                 # a stale loop must not overwrite the new one's status
+            self.root.after(0, lambda: self._set_stt_status("Idle", FG_DIM))
+            self.root.after(0, lambda: self.live_word_var.set(""))
 
     def minimized_mode(self):
         # Was a one-way trip before: it always hid the transcript and
@@ -3734,6 +3849,7 @@ def _uninstall_model(self, key):
         return
 
     def _work():
+        global _whisper_model, _fwhisper_model     # the outer `global` does not reach this nested function
         failed = []
         for p in paths:
             try:
@@ -3746,7 +3862,9 @@ def _uninstall_model(self, key):
         # drop the in-memory copy so the next use reloads (or reports missing)
         try:
             if key == "whisper":
-                _whisper_model = None
+                with model_lock.LOCK:               # not while a transcription is using it
+                    _whisper_model = None
+                    _fwhisper_model = None
             else:
                 mod = sys.modules.get({"vctk": "engines.coqui_vctk",
                                        "xtts": "engines.coqui_xtts",
