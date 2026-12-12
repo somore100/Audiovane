@@ -34,7 +34,6 @@ Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, sp
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/somore100/audiovane?utm_source=readme&utm_medium=badge)
 
 
-
 ## ✨ What it does
 
 ### 🎙️ Text-to-Speech
