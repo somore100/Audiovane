@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux, Windows, macOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Audiovane version and how you run it
+      placeholder: "1.2.0, AppImage / installer / from source (Python 3.12)"
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine or feature
+      placeholder: "Kokoro, XTTS-v2, Whisper, voice changer, Local API, MCP..."
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Relevant lines from app.log (Local API section, Open log). Remove anything private.
+      render: text
