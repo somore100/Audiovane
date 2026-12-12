@@ -15,6 +15,11 @@ if "--selftest" in sys.argv[1:]:
     import selftest
     sys.exit(selftest.main())
 
+# `Audiovane --check-bundle`: load every bundled data file (CI runs this on builds).
+if "--check-bundle" in sys.argv[1:]:
+    import bundle_check
+    sys.exit(bundle_check.main())
+
 # ── AppImage: find the host's ALSA plugins (pipewire/pulse) ────────────────
 _ALSA_PLUGIN_MISSING = False
 if sys.platform.startswith("linux") and getattr(sys, "frozen", False) \
@@ -5126,13 +5131,15 @@ def _selftest_open(self):
     top.configure(bg=BG)
     top.geometry("860x440")
     self._st_win = top
+    # The buttons and status line are packed first, from the bottom: the text box
+    # asks for more height than the window has and would otherwise push them out.
+    bar = tk.Frame(top, bg=BG); bar.pack(side="bottom", fill="x", padx=10, pady=8)
+    state = tk.Label(top, text="", bg=BG, fg=FG_DIM, font=("Segoe UI", 9), anchor="w")
+    state.pack(side="bottom", fill="x", padx=10)
     txt = tk.Text(top, bg=SURFACE, fg=FG, font=("TkFixedFont", 9), relief="flat", wrap="word")
     txt.pack(fill="both", expand=True, padx=10, pady=(10, 4))
     for tag, col in (("PASS", GREEN), ("FAIL", RED), ("SKIP", YELLOW)):
         txt.tag_config(tag, foreground=col)
-    state = tk.Label(top, text="", bg=BG, fg=FG_DIM, font=("Segoe UI", 9), anchor="w")
-    state.pack(fill="x", padx=10)
-    bar = tk.Frame(top, bg=BG); bar.pack(fill="x", padx=10, pady=8)
 
     def out(line):
         print(line, flush=True)

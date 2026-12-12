@@ -74,7 +74,10 @@ _model_datas = [('models', 'models')] if os.path.isdir('models') else []
 # ── Kokoro TTS (kokoro-onnx): ONNX Runtime binaries, espeak-ng loader
 # (ships the espeak-ng shared lib + data as package files), phonemizer.
 _ko_datas, _ko_bins, _ko_hidden = [], [], []
-for _pkg in ('kokoro_onnx', 'espeakng_loader', 'onnxruntime', 'phonemizer'):
+# whisper (mel filters, tokenizer) and the Japanese front-end (cutlet + the
+# unidic-lite dictionary) read data files PyInstaller cannot detect by itself.
+for _pkg in ('kokoro_onnx', 'espeakng_loader', 'onnxruntime', 'phonemizer',
+             'whisper', 'unidic_lite', 'cutlet', 'fugashi', 'mojimoji'):
     try:
         _d, _b, _h = collect_all(_pkg)
         _ko_datas += _d; _ko_bins += _b; _ko_hidden += _h
@@ -94,7 +97,7 @@ a = Analysis(
         # repeatedly hit cases where 'should be automatic' wasn't.
         'engines', 'engines.base', 'engines.paths', 'engines.registry',
         'engines.coqui_vctk', 'engines.coqui_xtts', 'engines.kokoro',
-        'audio_fx', 'live_pitch', 'curve_editor', 'voice_finder', 'api_server',
+        'bundle_check', 'audio_fx', 'live_pitch', 'curve_editor', 'voice_finder', 'api_server',
         'TTS', 'TTS.api', 'TTS.tts', 'TTS.tts.configs.xtts_config',
         'TTS.tts.configs', 'TTS.tts.models', 'TTS.tts.utils',
         'TTS.tts.layers', 'TTS.utils.audio', 'TTS.utils.io',
