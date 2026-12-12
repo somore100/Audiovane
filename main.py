@@ -66,6 +66,7 @@ import tempfile
 import time
 import urllib.request
 import urllib.parse
+import dialogs
 import json
 import traceback
 import speech_recognition as sr
@@ -518,7 +519,8 @@ def _open_folder(path):
         elif sys.platform == "darwin":
             subprocess.Popen(["open", path])
         else:
-            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env=dialogs.system_env())
         return None
     except Exception as e:
         return f"Could not open the folder: {e}"
@@ -2517,8 +2519,9 @@ class AIApp:
             messagebox.showerror("Open folder", err)
 
     def browse_folder(self):
-        folder = filedialog.askdirectory()
-        if folder: self.save_path_var.set(folder); persist_folder(folder)
+        def chosen(folder):
+            self.save_path_var.set(folder); persist_folder(folder)
+        dialogs.pick_folder(self.root, self.save_path_var.get(), "Save speech to", chosen)
 
     def get_next_filename(self):
         folder = self.save_path_var.get()
@@ -2905,10 +2908,8 @@ class AIApp:
         self.root.after(0, lambda: self.live_word_var.set(""))
 
     def _rec_browse(self):
-        d = filedialog.askdirectory(title="Folder for saved recordings",
-                                    initialdir=self.rec_folder_var.get() or os.path.expanduser("~"))
-        if d:
-            self.rec_folder_var.set(d)
+        dialogs.pick_folder(self.root, self.rec_folder_var.get(), "Folder for saved recordings",
+                            self.rec_folder_var.set)
 
     def _rec_write(self, audio, st):
         """Append one recognized phrase (a speech_recognition AudioData, mic's own sample rate,
