@@ -6,29 +6,33 @@ ChatTTS, ...).
 """
 import os
 
-from .base import EngineSpec, dir_has_substantial_file
+from .base import EngineSpec, dir_has_substantial_file, remove_incomplete
 from .paths import get_tts_cache_dir
 
 _instance = None  # lazy-loaded TTS() instance, cached for reuse
+
+_CACHE_NAME = "tts_models--en--vctk--vits"
+_MIN_BYTES = 140_000_000   # the weights are ~159 MB; less is a partial download
 
 
 def build(models_base):
     local_path = os.path.join(models_base, "vctk")
 
     def is_installed():
-        if dir_has_substantial_file(local_path):
+        if dir_has_substantial_file(local_path, _MIN_BYTES):
             return True
         cache = get_tts_cache_dir()
         if not os.path.isdir(cache):
             return False
         return any(
-            dir_has_substantial_file(os.path.join(cache, d))
+            dir_has_substantial_file(os.path.join(cache, d), _MIN_BYTES)
             for d in os.listdir(cache) if "vctk" in d
         )
 
     def download(progress_cb=None):
         from TTS.api import TTS
         from .download_progress import progress_hook
+        remove_incomplete(os.path.join(get_tts_cache_dir(), _CACHE_NAME), _MIN_BYTES)
         with progress_hook(progress_cb):
             TTS(model_name="tts_models/en/vctk/vits", progress_bar=True, gpu=False)
 

@@ -10,10 +10,14 @@ app with no terminal at all) skips its own prompt.
 """
 import os
 
-from .base import EngineSpec, dir_has_substantial_file
+from .base import EngineSpec, dir_has_substantial_file, model_complete, remove_incomplete
 from .paths import get_tts_cache_dir
 
 _instance = None  # lazy-loaded TTS() instance, cached for reuse
+
+_CACHE_NAME = "tts_models--multilingual--multi-dataset--xtts_v2"
+_MIN_BYTES = 1_700_000_000   # model.pth is ~1.87 GB; less is a partial download
+_REQUIRED = ("config.json", "vocab.json", "speakers_xtts.pth")
 
 # XTTS-v2's checkpoint ships with a fixed set of built-in preset speaker
 # latents baked in (accessible as `tts.speakers` / `speaker_manager
@@ -86,13 +90,13 @@ def build(models_base):
     local_path = os.path.join(models_base, "xtts_v2")
 
     def is_installed():
-        if dir_has_substantial_file(local_path):
+        if dir_has_substantial_file(local_path, _MIN_BYTES):
             return True
         cache = get_tts_cache_dir()
         if not os.path.isdir(cache):
             return False
         return any(
-            dir_has_substantial_file(os.path.join(cache, d))
+            model_complete(os.path.join(cache, d), _MIN_BYTES, _REQUIRED)
             for d in os.listdir(cache) if "xtts_v2" in d
         )
 
@@ -105,6 +109,8 @@ def build(models_base):
             pass
         from TTS.api import TTS
         from .download_progress import progress_hook
+        remove_incomplete(os.path.join(get_tts_cache_dir(), _CACHE_NAME),
+                          _MIN_BYTES, _REQUIRED)
         with progress_hook(progress_cb):
             TTS(model_name="tts_models/multilingual/multi-dataset/xtts_v2",
                 progress_bar=True, gpu=False)

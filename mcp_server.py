@@ -303,6 +303,8 @@ def tool_list():
 def handle(msg):
     """Returns a response dict, or None for notifications."""
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    if not isinstance(params, dict):         # a list or string must not crash the server
+        params = {}
 
     def ok(result):
         return {"jsonrpc": "2.0", "id": mid, "result": result}
@@ -323,10 +325,11 @@ def handle(msg):
         return ok({"tools": tool_list()})
     if method == "tools/call":
         name = params.get("name")
-        if name not in TOOLS:
+        if not isinstance(name, str) or name not in TOOLS:
             return err(-32602, f"Unknown tool: {name}")
         try:
-            text, bad = TOOLS[name][0](params.get("arguments") or {}), False
+            args = params.get("arguments")
+            text, bad = TOOLS[name][0](args if isinstance(args, dict) else {}), False
         except ToolError as e:
             text, bad = str(e), True
         except Exception as e:
@@ -336,8 +339,19 @@ def handle(msg):
     return err(-32601, f"Method not found: {method}")
 
 
+def _send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+
 def main():
     log(f"started; API at {api_base()}")
+    # Windows pipes default to cp1252: read and write UTF-8 explicitly.
+    for stream, mode in ((sys.stdin, "r"), (sys.stdout, "w")):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -345,14 +359,20 @@ def main():
         try:
             msg = json.loads(line)
         except ValueError:
+            _send({"jsonrpc": "2.0", "id": None,
+                   "error": {"code": -32700, "message": "Parse error"}})
             continue
         for m in (msg if isinstance(msg, list) else [msg]):
             if not isinstance(m, dict):          # e.g. a bare number or string: ignore, don't crash
                 continue
-            resp = handle(m)
+            try:
+                resp = handle(m)
+            except Exception as e:               # never let one bad message kill the server
+                log("handler crashed:", repr(e))
+                resp = {"jsonrpc": "2.0", "id": m.get("id") if isinstance(m.get("id"), (int, str)) else None,
+                        "error": {"code": -32603, "message": "Internal error"}}
             if resp is not None:
-                sys.stdout.write(json.dumps(resp) + "\n")
-                sys.stdout.flush()
+                _send(resp)
 
 
 if __name__ == "__main__":

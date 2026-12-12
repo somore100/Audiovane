@@ -18,6 +18,7 @@ import json
 import math
 import os
 import tempfile
+import types
 import threading
 import time
 
@@ -526,7 +527,8 @@ class VoiceFinder:
         self.note.config(text=f"Generating {r['label']}...")
 
         def work():
-            tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False); tmp.close()
+            import tempfiles
+            tmp = types.SimpleNamespace(name=tempfiles.new_wav())
             err = None
             try:
                 with self._lock:

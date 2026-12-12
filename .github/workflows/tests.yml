@@ -1,0 +1,28 @@
+name: Tests
+
+# Fast unit tests (no torch, no models, no GUI). The packaging builds in build.yml
+# only run on main and tags, so this is what checks a pull request.
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install test dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg
+        pip install numpy soundfile
+    - name: Run unit tests
+      working-directory: tests
+      run: python -B -m unittest discover -v -p "test_*.py"
