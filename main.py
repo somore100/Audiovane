@@ -58,6 +58,7 @@ except Exception as _e:
     print(f"[AVS] Warning: could not set up certifi CA bundle: {_e}")
 
 import model_lock
+import downloads
 import tempfiles
 import types
 import tkinter as tk
@@ -781,7 +782,8 @@ class AIApp:
         # behind that looked like it was "installed" (see _do_check_models
         # size-based fix for why that's now caught, but prevention here
         # is better than detecting it after the fact).
-        self._download_in_progress = False
+        self._downloads = downloads.Tracker()
+        self._dl_spinning = False
         root.protocol("WM_DELETE_WINDOW", self._on_close_request)
 
         style = ttk.Style(); style.theme_use("clam")
@@ -983,7 +985,7 @@ class AIApp:
                 v.trace_add("write", self._settings_schedule)
 
     def _on_close_request(self):
-        if self._download_in_progress:
+        if self._downloads.busy():
             proceed = messagebox.askyesno(
                 "Download in progress",
                 "A model download is still running. Closing now will "
@@ -3082,6 +3084,14 @@ def _build_models_frame(self):
 def _set_model_status(self, key, ok, text=None):
     status, btn = self._model_rows[key]
     _ub = getattr(self, "_model_unins", {}).get(key)
+    if self._downloads.active(key):
+        # A queued or running download owns its row: "Check All" must not call a
+        # half-written model ready, and there is nothing to click meanwhile.
+        status.config(text=self._downloads.status_text(key), fg=YELLOW)
+        btn.pack_forget()
+        if _ub is not None:
+            _ub.pack_forget()
+        return
     if _ub is not None:
         if ok is True:
             _ub.pack(side="right", padx=4)
@@ -3114,7 +3124,7 @@ def _do_check_models(self):
         try:
             __import__(imp)
             return True
-        except ImportError:
+        except Exception:      # a half-installed package can fail in other ways
             return False
 
     # Packages
@@ -3137,7 +3147,7 @@ def _do_check_models(self):
     self.root.after(0, lambda: self._set_model_status("whisper", None))
     whisper_local = os.path.join(_MODELS_BASE, "whisper", "small.pt")
     whisper_cache = os.path.join(os.path.expanduser("~"), ".cache", "whisper", "small.pt")
-    min_whisper_bytes = 200 * 1024 * 1024  # "small" checkpoint is ~460MB
+    min_whisper_bytes = 480_000_000  # "small" is 483,617,219 bytes; less is a partial download
     def _file_ok(p):
         try:
             return os.path.isfile(p) and os.path.getsize(p) >= min_whisper_bytes
@@ -3196,7 +3206,7 @@ def _download_missing(self):
     xtts_status, _ = self._model_rows["xtts"]
     xtts_missing = "Missing" in xtts_status.cget("text")
     self._xtts_tos_ok = self._ensure_engine_tos("xtts") if xtts_missing else True
-    threading.Thread(target=self._do_download_missing, daemon=True).start()
+    self._do_download_missing()
 
 
 PKG_MAP = {
@@ -3208,171 +3218,149 @@ PKG_MAP = {
 
 def _install_pip_package(self, key):
     """pip-install the package behind a Downloads-panel package row
-    (tts_pkg / whisper_pkg / vosk_pkg) and update its status. Shared by
-    both "Download Missing" (bulk) and each row's own "Install" button
-    - _do_download_model() used to have no branch at all for these
-    three keys, so clicking "Install" on e.g. the Whisper package row
-    ran pip install for nothing, then still reported "Done!" and
-    re-checked the (unchanged, still-missing) import - "Done!" but
-    still "Missing" was the visible symptom.
-    """
-    pip_name = PKG_MAP[key]
-    self.root.after(0, lambda n=pip_name: self._dl_label.config(
-        text=f"Installing {n}...", fg=YELLOW))
+    (tts_pkg / whisper_pkg / vosk_pkg). Worker thread; returns None on
+    success, else a short error. The tracker draws the progress."""
     import subprocess, sys
-    r = subprocess.run(
-        [sys.executable, "-m", "pip", "install", pip_name],
-        capture_output=True, text=True)
-    ok = r.returncode == 0
-    self.root.after(0, lambda k=key, o=ok: self._set_model_status(
-        k, o, "Installed" if o else "Failed"))
-    if not ok:
-        err = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or ["pip install failed"]
-        self.root.after(0, lambda e=err[0]: self._dl_label.config(
-            text=f"Error installing {pip_name}: {e[:60]}", fg=RED))
-
+    pip = [sys.executable, "-m", "pip", "install"]
+    cmds = [pip + [PKG_MAP[key]]]
     # TTS needs torch, which isn't declared as its pip dependency here
     # (deliberately - the CPU wheel comes from PyTorch's own index).
-    if key == "tts_pkg" and ok:
-        self.root.after(0, lambda: self._dl_label.config(
-            text="Installing PyTorch (large download)...", fg=YELLOW))
-        subprocess.run([sys.executable, "-m", "pip", "install",
-                        "torch", "torchaudio",
-                        "--index-url", "https://download.pytorch.org/whl/cpu"],
-                       capture_output=True)
-    return ok
+    if key == "tts_pkg":
+        cmds.append(pip + ["torch", "torchaudio",
+                           "--index-url", "https://download.pytorch.org/whl/cpu"])
+    for cmd in cmds:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            return ((r.stderr or r.stdout or "").strip().splitlines()
+                    or ["pip install failed"])[-1]
+    return None
+
+
+def _dl_name(key):
+    """Short name for the progress line."""
+    names = {"tts_pkg": "Coqui TTS package", "whisper_pkg": "Whisper package",
+             "vosk_pkg": "Vosk package", "whisper": "Whisper",
+             "vctk": "VCTK", "xtts": "XTTS-v2", "kokoro": "Kokoro"}
+    return names.get(key) or TTS_ENGINES[key].display_name
 
 
 def _do_download_missing(self):
-    self.root.after(0, lambda: self._dl_bar.start(12))
-    self._download_in_progress = True
-
-    missing_pkgs  = []
-    missing_models = []
-
-    for key in ["tts_pkg", "whisper_pkg", "vosk_pkg"]:
-        status, _ = self._model_rows[key]
-        if "Missing" in status.cget("text"):
-            missing_pkgs.append(key)
-
-    for key in ["whisper", *TTS_ENGINES.keys()]:
-        status, _ = self._model_rows[key]
-        if "Missing" in status.cget("text"):
-            missing_models.append(key)
+    """Main thread. Queue everything that is missing: packages first (the models
+    need them), then the models side by side."""
+    def missing(keys):
+        return [k for k in keys if "Missing" in self._model_rows[k][0].cget("text")]
+    pkgs = missing(["tts_pkg", "whisper_pkg", "vosk_pkg"])
+    models = missing(["whisper", *TTS_ENGINES])
 
     # If the user declined the XTTS license dialog, don't attempt that
     # download at all - Coqui's code would otherwise hang trying to ask
     # for the same agreement via input() with no stdin available.
-    if "xtts" in missing_models and not getattr(self, "_xtts_tos_ok", True):
-        missing_models.remove("xtts")
-        self.root.after(0, lambda: self._set_model_status(
-            "xtts", False, "License declined"))
+    if "xtts" in models and not getattr(self, "_xtts_tos_ok", True):
+        models.remove("xtts")
+        self._set_model_status("xtts", False, "License declined")
 
-    # Install packages
-    failed = False
-    for key in missing_pkgs:
-        if not self._install_pip_package(key):
-            failed = True
+    pkgs = [k for k in pkgs if self._downloads.add(k, _dl_name(k))]
+    models = [k for k in models if self._downloads.add(k, _dl_name(k))]
+    if not (pkgs or models):
+        return
+    self._dl_refresh()
 
-    # Download models
-    for key in missing_models:
-        label = f"Downloading {key} model..."
-        if key == "xtts":
-            label = ("Downloading XTTS-v2 (~1.8GB - this can take several "
-                      "minutes, please don't close the app)...")
-        self.root.after(0, lambda t=label: self._dl_label.config(text=t, fg=YELLOW))
-        if not self._do_download_model(key):
-            failed = True
-
-    self._dl_finish(failed)
+    def run():
+        for key in pkgs:
+            self._run_download(key)
+        for key in models:
+            threading.Thread(target=self._run_download, args=(key,), daemon=True).start()
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _download_one(self, key):
     if key == "xtts" and not self._ensure_engine_tos("xtts"):
         self._set_model_status("xtts", False, "License declined")
         return
-    threading.Thread(target=lambda: self._do_download_one(key), daemon=True).start()
+    if not self._downloads.add(key, _dl_name(key)):
+        return
+    self._dl_refresh()
+    threading.Thread(target=self._run_download, args=(key,), daemon=True).start()
 
 
-def _do_download_one(self, key):
-    self.root.after(0, lambda: self._dl_bar.start(12))
-    self._download_in_progress = True
-    label = f"Downloading {key}..."
-    if key == "xtts":
-        label = ("Downloading XTTS-v2 (~1.8GB - this can take several "
-                  "minutes, please don't close the app)...")
-    self.root.after(0, lambda t=label: self._dl_label.config(text=t, fg=YELLOW))
-    ok = self._do_download_model(key)
-    self._dl_finish(not ok)
+def _run_download(self, key):
+    """Worker thread: wait for this item's turn, download it, record the result."""
+    error = "stopped unexpectedly"
+    try:
+        with downloads.lock_for(key):
+            self._downloads.start(key)
+            self.root.after(0, self._dl_refresh)
+            error = self._do_download_model(key)
+    finally:
+        self._downloads.finish(key, error)
+        self.root.after(0, self._dl_item_done)
 
 
-def _dl_finish(self, failed):
-    """Stop the bar and show the outcome. A failure keeps its red error text
-    instead of being overwritten by a green "Done!"."""
-    self._download_in_progress = False
-    self.root.after(0, lambda: self._dl_bar.stop())
-    if not failed:
-        self.root.after(0, lambda: self._dl_label.config(text="Done!", fg=GREEN))
-    self.root.after(0, self._check_models)
+def _dl_item_done(self):
+    self._dl_refresh()
+    self._check_models()     # rows still downloading are left alone
+
+
+def _dl_bar_show(self, percent):
+    """percent=None animates the shared bar; a number holds it at that value."""
+    if percent is None:
+        if not self._dl_spinning:
+            self._dl_bar.config(mode="indeterminate")
+            self._dl_bar.start(12)
+            self._dl_spinning = True
+    else:
+        if self._dl_spinning:
+            self._dl_bar.stop()
+            self._dl_spinning = False
+        self._dl_bar.config(mode="determinate", maximum=100, value=percent)
+
+
+def _dl_refresh(self):
+    """Main thread. Show each download on its own row, and all of them on the
+    shared line; when the last one ends, show the outcome."""
+    t = self._downloads
+    for key in t.keys():
+        self._set_model_status(key, None)
+    if t.busy():
+        text = "Downloading: " + t.summary()
+        if t.active("xtts"):
+            text += "  (XTTS-v2 is ~1.8GB, please keep the app open)"
+        self._dl_label.config(text=text, fg=YELLOW, wraplength=520, justify="left")
+        self._dl_bar_show(t.percent())
+        return
+    self._dl_bar_show(0)
+    if t.errors:
+        more = f"  (+{len(t.errors) - 1} more, see the log)" if len(t.errors) > 1 else ""
+        self._dl_label.config(text=f"Error - {t.errors[0][:90]}{more}", fg=RED)
+    else:
+        self._dl_label.config(text="Done!", fg=GREEN)
 
 
 def _do_download_model(self, key):
-    """Download/install one item. Returns True on success, False on failure."""
+    """Worker thread. Download/install one item; returns None or a short error."""
     try:
         if key in PKG_MAP:
-            return bool(self._install_pip_package(key))
-        elif key == "whisper":
+            return self._install_pip_package(key)
+        with downloads.IMPORT_LOCK:
+            try:
+                if key == "whisper":
+                    import whisper  # noqa: F401
+                elif key in ("vctk", "xtts"):
+                    from TTS.api import TTS  # noqa: F401
+            except Exception:
+                pass                 # the download below reports the real error
+        if key == "whisper":
             import whisper
             whisper.load_model("small")
-            self.root.after(0, lambda: self._set_model_status("whisper", True, "Ready"))
         elif key in TTS_ENGINES:
-            def on_progress(downloaded, total, k=key):
-                mb_done = downloaded / (1024 * 1024)
-                if total:
-                    # Known size (VCTK, and any future engine whose host
-                    # sends Content-Length): real determinate % bar.
-                    pct = min(100, int(downloaded * 100 / total))
-                    mb_total = total / (1024 * 1024)
-                    def _update():
-                        if str(self._dl_bar["mode"]) != "determinate":
-                            self._dl_bar.stop()
-                            self._dl_bar.config(mode="determinate", maximum=100)
-                        self._dl_bar["value"] = pct
-                        self._dl_label.config(
-                            text=f"Downloading {k}... {mb_done:.0f} MB / "
-                                 f"{mb_total:.0f} MB ({pct}%)", fg=YELLOW)
-                else:
-                    # Unknown size (XTTS-v2's host omits Content-Length) -
-                    # no % is possible, so keep the bar animating in
-                    # indeterminate mode and just show a live MB counter
-                    # instead of freezing on stale "0 MB / 0 MB" numbers.
-                    def _update():
-                        if str(self._dl_bar["mode"]) != "indeterminate":
-                            self._dl_bar.config(mode="indeterminate")
-                            self._dl_bar.start(12)
-                        self._dl_label.config(
-                            text=f"Downloading {k}... {mb_done:.0f} MB "
-                                 f"downloaded (total size unknown)", fg=YELLOW)
-                self.root.after(0, _update)
-
+            def on_progress(done, total, k=key):
+                self._downloads.progress(k, done, total)
+                self.root.after(0, self._dl_refresh)
             TTS_ENGINES[key].download(progress_cb=on_progress)
-            self.root.after(0, lambda k=key: self._set_model_status(k, True, "Ready"))
-        return True
+        return None
     except Exception as e:
-        self.root.after(0, lambda k=key, err=str(e): self._set_model_status(
-            k, False, "Failed"))
-        self.root.after(0, lambda err=str(e): self._dl_label.config(
-            text=f"Error: {err[:60]}", fg=RED))
-        return False
-    finally:
-        # Always leave the bar back in indeterminate mode for whatever
-        # download/install comes next - not every download can report
-        # real progress (pip installs, whisper's own downloader), so
-        # this is the safe default the next step starts from.
-        def _reset_bar():
-            self._dl_bar.config(mode="indeterminate")
-            self._dl_bar.start(12)
-        self.root.after(0, _reset_bar)
+        print(f"[AVS] download of {key} failed: {e}")
+        return str(e) or type(e).__name__
 
 
 # -- Vosk per-language models -------------------------------------------
@@ -3422,23 +3410,8 @@ def _vosk_refresh_status(self):
 
 
 def _vosk_progress(self, title, done, total):
-    mb = done / 1048576
-    def _u():
-        try:
-            if total:
-                pct = min(100, int(done * 100 / total))
-                if str(self._dl_bar["mode"]) != "determinate":
-                    self._dl_bar.stop()
-                    self._dl_bar.config(mode="determinate", maximum=100)
-                self._dl_bar["value"] = pct
-                self._dl_label.config(
-                    text=f"{title}... {mb:.0f}/{total / 1048576:.0f} MB ({pct}%)",
-                    fg=YELLOW)
-            else:
-                self._dl_label.config(text=f"{title}... {mb:.0f} MB", fg=YELLOW)
-        except Exception:
-            pass
-    self.root.after(0, _u)
+    self._downloads.progress("vosk_models", done, total, name=title)
+    self.root.after(0, self._dl_refresh)
 
 
 def _vosk_find_model_root(base, max_depth=4):
@@ -3539,35 +3512,25 @@ def _vosk_download_one(self, code, title):
 
 def _vosk_download_many(self, codes):
     results = []
+    error = "stopped unexpectedly"
     try:
         for i, code in enumerate(codes, 1):
             title = f"Vosk {_VOSK_LANG_NAMES.get(code, code)} ({i}/{len(codes)})"
             ok, err = self._vosk_download_one(code, title)
             results.append((code, ok, err))
+        error = "; ".join(e for _c, ok, e in results if not ok) or None
     finally:
-        self._vosk_dl_busy = False
+        self._downloads.finish("vosk_models", error)
 
     def _done():
-        try:
-            self._dl_bar.stop()
-            self._dl_bar.config(mode="indeterminate", value=0)
-        except Exception:
-            pass
+        self._dl_refresh()
         bad = [(c, e) for c, ok, e in results if not ok]
         good = [c for c, ok, _ in results if ok]
         if bad:
             msg = "\n".join(f"{_VOSK_LANG_NAMES.get(c, c)}: {e}" for c, e in bad)
-            try:
-                self._dl_label.config(text="Vosk download failed", fg=RED)
-            except Exception:
-                pass
             messagebox.showerror("Vosk download failed", msg)
         if good:
             names = ", ".join(_VOSK_LANG_NAMES.get(c, c) for c in good)
-            try:
-                self._dl_label.config(text=f"Vosk installed: {names}", fg=GREEN)
-            except Exception:
-                pass
             messagebox.showinfo("Vosk model installed",
                                 f"Installed: {names}\n\nPress Start again to use it.")
         self._check_models()
@@ -3576,10 +3539,10 @@ def _vosk_download_many(self, codes):
 
 def _vosk_download_async(self, codes):
     """Main thread only."""
-    if getattr(self, "_vosk_dl_busy", False):
+    if not self._downloads.add("vosk_models", "Vosk"):
         messagebox.showinfo("Vosk", "A Vosk download is already running.")
         return
-    self._vosk_dl_busy = True
+    self._dl_refresh()
     threading.Thread(target=self._vosk_download_many,
                      args=(list(codes),), daemon=True).start()
 
@@ -4643,9 +4606,11 @@ AIApp._install_pip_package   = _install_pip_package
 AIApp._download_missing      = _download_missing
 AIApp._do_download_missing   = _do_download_missing
 AIApp._download_one          = _download_one
-AIApp._do_download_one       = _do_download_one
+AIApp._run_download          = _run_download
+AIApp._dl_item_done          = _dl_item_done
+AIApp._dl_bar_show           = _dl_bar_show
+AIApp._dl_refresh            = _dl_refresh
 AIApp._do_download_model     = _do_download_model
-AIApp._dl_finish             = _dl_finish
 AIApp._ensure_engine_tos      = _ensure_engine_tos
 
 

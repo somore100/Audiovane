@@ -10,6 +10,7 @@ that drives off this registry instead of per-engine if/elif chains.
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 import os
+import shutil
 
 
 def dir_has_substantial_file(dirpath: str, min_bytes: int = 10 * 1024 * 1024) -> bool:
@@ -34,6 +35,22 @@ def dir_has_substantial_file(dirpath: str, min_bytes: int = 10 * 1024 * 1024) ->
             except OSError:
                 continue
     return False
+
+
+def remove_incomplete(folder: str, min_bytes: int, required=()) -> None:
+    """Delete a model folder that an interrupted download left behind.
+
+    Coqui treats an existing folder as "already downloaded", so a partial one has
+    to go before downloading again. Only the folder given is touched.
+    """
+    if os.path.isdir(folder) and not model_complete(folder, min_bytes, required):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def model_complete(folder: str, min_bytes: int, required=()) -> bool:
+    """A file of at least min_bytes (the weights) plus every file in `required`."""
+    return (dir_has_substantial_file(folder, min_bytes)
+            and all(os.path.isfile(os.path.join(folder, n)) for n in required))
 
 
 @dataclass
