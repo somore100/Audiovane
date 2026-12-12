@@ -93,7 +93,7 @@ _ko_datas, _ko_bins, _ko_hidden = [], [], []
 # whisper (mel filters, tokenizer) and the Japanese front-end (cutlet + the
 # unidic-lite dictionary) read data files PyInstaller cannot detect by itself.
 for _pkg in ('kokoro_onnx', 'espeakng_loader', 'onnxruntime', 'phonemizer',
-             'whisper', 'unidic_lite', 'cutlet', 'fugashi', 'mojimoji'):
+             'whisper', 'unidic_lite', 'cutlet', 'fugashi', 'mojimoji', 'jamo', 'g2pkk', 'anyascii'):
     try:
         _d, _b, _h = collect_all(_pkg)
         _ko_datas += _d; _ko_bins += _b; _ko_hidden += _h
