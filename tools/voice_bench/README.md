@@ -48,3 +48,13 @@ table (similarity, f0, speed, real-time factor) next to the ceiling and the floo
 writes a shuffled `listen/` folder: rate each clip by ear first, then open `listen/key.json`.
 `--refs 06,30 --limit 2 --seeds 3` narrow or widen the run. XTTS-v2 must already be downloaded in the app.
 Other engines plug in as one function in `ENGINES` (see the file).
+
+## Closest installed voice (no cloning)
+
+```bash
+python tools/voice_bench/closest.py ~/.local/share/audiovane/voice_bench/NAME   # or one audio file
+```
+
+Compares your recording with every English Kokoro and VCTK voice and copies the best five to
+`voice_bench/closest/`. It finds a similar ready-made voice; it does not clone yours. The first
+run speaks every voice and is slow; the voice fingerprints are cached afterwards.
