@@ -25,10 +25,13 @@ Pipeline:
   4. write_srt()/write_vtt() - format + write the caption list to disk.
 """
 
+import json
 import os
 import shutil
 import subprocess
+import tempfile
 import textwrap
+import wave
 
 
 def ffmpeg_path():
@@ -183,3 +186,74 @@ def write_vtt(captions, path):
         for c in captions:
             f.write(f"{format_vtt_time(c['start'])} --> {format_vtt_time(c['end'])}\n")
             f.write(c["text"] + "\n\n")
+
+
+def _temp_wav(prefix):
+    fd, path = tempfile.mkstemp(prefix=prefix, suffix=".wav")
+    os.close(fd)
+    return path
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def transcribe_file(path, whisper_model=None, vosk_model=None, language=None, on_stage=None):
+    """Plain text from an audio or video file ("Transcribe File..." in the app).
+
+    Give one of the models. Each may also be a function that returns the model, so
+    it is loaded only after the audio could be read."""
+    tmp = _temp_wav("avs_filetx_")
+    try:
+        extract_audio(path, tmp)
+        if on_stage:
+            on_stage("transcribe")
+        if whisper_model is not None:
+            model = whisper_model if hasattr(whisper_model, "transcribe") else whisper_model()
+            return model.transcribe(tmp, language=language, fp16=False)["text"].strip()
+        from vosk import KaldiRecognizer
+        model = vosk_model() if callable(vosk_model) else vosk_model
+        with wave.open(tmp, "rb") as wf:
+            rec = KaldiRecognizer(model, wf.getframerate())
+            rec.SetWords(True)
+            pieces = []
+            while True:
+                data = wf.readframes(4000)
+                if not data:
+                    break
+                if rec.AcceptWaveform(data):
+                    pieces.append(json.loads(rec.Result()).get("text", ""))
+            pieces.append(json.loads(rec.FinalResult()).get("text", ""))
+        return " ".join(p for p in pieces if p).strip()
+    finally:
+        _remove(tmp)
+
+
+def make_captions(path, get_model, fmt="SRT", language=None, on_stage=None):
+    """Write an .srt or .vtt next to `path`; returns (caption file, captions).
+
+    An existing subtitle file is never replaced: " (2)", " (3)" ... is added."""
+    tmp = _temp_wav("avs_captions_")
+    try:
+        extract_audio(path, tmp)
+        if on_stage:
+            on_stage("load")
+        model = get_model()
+        if on_stage:
+            on_stage("transcribe")
+        words = transcribe_words(model, tmp, language=language)
+    finally:
+        _remove(tmp)
+    if not words:
+        raise RuntimeError("No speech detected in this file.")
+    captions = chunk_into_captions(words)
+    ext = ".srt" if fmt == "SRT" else ".vtt"
+    stem = os.path.splitext(path)[0]
+    out_path, n = stem + ext, 2
+    while os.path.exists(out_path):
+        out_path, n = f"{stem} ({n}){ext}", n + 1
+    (write_srt if fmt == "SRT" else write_vtt)(captions, out_path)
+    return out_path, captions
