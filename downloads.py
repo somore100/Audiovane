@@ -8,6 +8,7 @@ must take turns:
 Thread-safe and free of Tk, so it can be tested on its own.
 """
 import threading
+import time
 
 _PIP_LOCK = threading.Lock()
 _COQUI_LOCK = threading.Lock()
@@ -22,6 +23,22 @@ def lock_for(key):
     if key in ("vctk", "xtts"):
         return _COQUI_LOCK
     return _OWN_LOCKS.setdefault(key, threading.Lock())
+
+
+def with_retries(fn, attempts=3, pause=3.0, log=print):
+    """Run a download, starting over if the connection dropped or the file arrived
+    damaged. Other errors (license, missing package ...) are raised at once."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn()
+        except Exception as e:
+            text = str(e).lower()
+            network = isinstance(e, OSError) or "checksum" in text or "incomplete" in text
+            if not network or attempt == attempts:
+                raise
+            log(f"[AVS] download interrupted ({type(e).__name__}), "
+                f"trying again ({attempt + 1} of {attempts})")
+            time.sleep(pause * attempt)
 
 
 class Tracker:

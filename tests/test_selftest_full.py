@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import downloads           # noqa: E402
 import selftest            # noqa: E402
 import selftest_full       # noqa: E402
 import subtitles           # noqa: E402
@@ -72,6 +73,24 @@ class Checks(unittest.TestCase):
 
     def test_unknown_reinstall_name_is_refused(self):
         self.assertEqual(selftest.main(["--reinstall", "nonsense"]), 2)
+
+    def test_dropped_download_is_retried_other_errors_are_not(self):
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise ConnectionError("connection broken")
+            return "ok"
+        self.assertEqual(downloads.with_retries(flaky, pause=0, log=lambda m: None), "ok")
+
+        def refused():
+            calls.append(1)
+            raise ValueError("license not accepted")
+        calls.clear()
+        with self.assertRaises(ValueError):
+            downloads.with_retries(refused, pause=0, log=lambda m: None)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

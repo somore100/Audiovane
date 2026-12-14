@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+import downloads
 import mcp_server as M
 import subtitles
 from selftest import TEXT, http, match, rms, speak, upload, wav_info
@@ -197,7 +198,7 @@ def download_checks(rep, keys, out):
                                    env=dict(os.environ, TTS_HOME=work), stdin=subprocess.DEVNULL,
                                    capture_output=True, text=True, errors="replace", timeout=3600)
                 lines = (r.stdout + r.stderr).strip().splitlines()
-                assert r.returncode == 0, " | ".join(lines[-3:]) or f"exit code {r.returncode}"
+                assert r.returncode == 0, lines[-1][:250] if lines else f"exit code {r.returncode}"
                 size = sum(os.path.getsize(os.path.join(d, n))
                            for d, _s, names in os.walk(work) for n in names)
                 return f"downloaded {size / 1048576:.0f} MB and it works; removed again"
@@ -211,7 +212,7 @@ def download_check(key, folder):
     assert key in DOWNLOADABLE and os.path.isdir(folder), "bad --download-check arguments"
     if key == "whisper":
         import whisper
-        whisper.load_model("small", download_root=folder)
+        downloads.with_retries(lambda: whisper.load_model("small", download_root=folder))
         return 0
     from engines import coqui_vctk, coqui_xtts, kokoro
     from engines.paths import get_tts_cache_dir
@@ -219,7 +220,7 @@ def download_check(key, folder):
         inside = os.path.realpath(get_tts_cache_dir()).startswith(os.path.realpath(folder))
         assert inside, "the download would not go to the temporary folder"
     spec = {"kokoro": kokoro, "vctk": coqui_vctk, "xtts": coqui_xtts}[key].build(folder)
-    spec.download()
+    downloads.with_retries(spec.download)
     assert spec.is_installed(), "not reported as installed after the download"
     voice = "af_heart" if key == "kokoro" else spec.list_voices()[0]
     path = os.path.join(folder, "check.wav")

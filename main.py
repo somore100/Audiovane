@@ -3433,12 +3433,13 @@ def _do_download_model(self, key):
                 pass                 # the download below reports the real error
         if key == "whisper":
             import whisper
-            whisper.load_model("small")
+            downloads.with_retries(lambda: whisper.load_model("small"))
         elif key in TTS_ENGINES:
             def on_progress(done, total, k=key):
                 self._downloads.progress(k, done, total)
                 self.root.after(0, self._dl_refresh)
-            TTS_ENGINES[key].download(progress_cb=on_progress)
+            downloads.with_retries(
+                lambda: TTS_ENGINES[key].download(progress_cb=on_progress))
         return None
     except Exception as e:
         print(f"[AVS] download of {key} failed: {e}")
