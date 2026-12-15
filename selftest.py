@@ -3,10 +3,12 @@
     python selftest.py              # from source (starts the app in the background if needed)
     Audiovane --selftest      # packaged build, any platform
     ... [--no-mcp]                  # skip the MCP handshake step
+    ... --full                      # also every voice engine, file import and captions
+    ... --reinstall kokoro,vctk,whisper    # also download these afresh
 
 Prints PASS / FAIL / SKIP per step and exits 1 if anything failed. It needs the
 speech and recognition models installed. Nothing is written except temporary
-audio, which is deleted afterwards.
+files, which are deleted afterwards (the longer checks are in selftest_full.py).
 
 Reusable for other apps with an OpenAI-style audio API: change the TEXT and the
 checks in `run()`.
@@ -45,8 +47,8 @@ def http(method, path, body=None, headers=None, key=None, timeout=300):
         return e.code, e.read()
 
 
-def speak(**fields):
-    body = json.dumps(dict(input=TEXT, response_format="wav", **fields)).encode()
+def speak(text=TEXT, **fields):
+    body = json.dumps(dict(input=text, response_format="wav", **fields)).encode()
     st, data = http("POST", "/audio/speech", body, {"Content-Type": "application/json"})
     if st != 200 or data[:4] != b"RIFF":
         raise AssertionError(f"HTTP {st}: {data[:150]!r}")
@@ -131,6 +133,26 @@ def words(s):
     return [w for w in "".join(c.lower() if c.isalnum() else " " for c in s).split()]
 
 
+def match(want, got, minimum=0.7):
+    """Fraction of the words in `want` that appear in `got`; fails below `minimum`."""
+    heard, wanted = words(got), words(want)
+    hit = sum(1 for w in wanted if w in heard) / len(wanted)
+    assert hit >= minimum, f"only {hit:.0%} of the words came back: {got!r}"
+    return hit
+
+
+def upload(data, fields=()):
+    """Send audio to the transcription endpoint; returns (status, body)."""
+    b = uuid.uuid4().hex
+    parts = [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+             for k, v in (("model", "whisper-1"),) + tuple(fields)]
+    parts.append((f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="t.wav"\r\n'
+                  "Content-Type: audio/wav\r\n\r\n").encode() + data + b"\r\n")
+    parts.append(f"--{b}--\r\n".encode())
+    return http("POST", "/audio/transcriptions", b"".join(parts),
+                {"Content-Type": f"multipart/form-data; boundary={b}"})
+
+
 # ── the checks ────────────────────────────────────────────────────────────
 class Report:
     def __init__(self, out=print):
@@ -155,8 +177,12 @@ class Report:
         return sum(1 for r in self.rows if r[1] == "FAIL")
 
 
-def run(with_mcp=True, out=print):
-    """Runs every check, reporting each line through `out`. Returns 0 (all passed) or 1."""
+def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whisper=None):
+    """Runs every check, reporting each line through `out`. Returns 0 (all passed) or 1.
+
+    full adds every voice engine, file import and captions; reinstall lists models to
+    download afresh. `whisper` returns an already loaded model (the window passes its
+    own, so it is not loaded twice)."""
     rep, ctx = Report(out), {}
     out(f"Audiovane self-test  ->  {M.api_base()}")
 
@@ -285,26 +311,15 @@ def run(with_mcp=True, out=print):
     rep.check("bad request is rejected cleanly", bad_input)
 
     def transcribe(fields=()):
-        data = speak()
-        b = uuid.uuid4().hex
-        parts = [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
-                 for k, v in (("model", "whisper-1"),) + tuple(fields)]
-        parts.append((f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="t.wav"\r\n'
-                      "Content-Type: audio/wav\r\n\r\n").encode() + data + b"\r\n")
-        parts.append(f"--{b}--\r\n".encode())
-        st, out = http("POST", "/audio/transcriptions", b"".join(parts),
-                       {"Content-Type": f"multipart/form-data; boundary={b}"})
-        assert st == 200, f"HTTP {st}: {out[:150]!r}"
-        return json.loads(out)
+        st, body = upload(speak(), fields)
+        assert st == 200, f"HTTP {st}: {body[:150]!r}"
+        return json.loads(body)
 
     def roundtrip():
         if not ctx["stt"]:
             return ("skip", "no recognition model installed")
         got = transcribe()["text"]
-        want = words(TEXT)
-        hit = sum(1 for w in want if w in words(got)) / len(want)
-        assert hit >= 0.7, f"only {hit:.0%} of the words came back: {got!r}"
-        return f"{hit:.0%} of words matched: {got!r}"
+        return f"{match(TEXT, got):.0%} of words matched: {got!r}"
     rep.check("round trip: speech -> text matches", roundtrip)
 
     def word_times():
@@ -318,6 +333,12 @@ def run(with_mcp=True, out=print):
         assert w[-1]["end"] <= base["dur"] + 1.0, "timestamps run past the audio"
         return f"{len(w)} words, {w[0]['start']:.2f}s to {w[-1]['end']:.2f}s"
     rep.check("word timestamps", word_times)
+
+    if full or reinstall:
+        import selftest_full
+        if full:
+            selftest_full.full_checks(rep, ctx, models_dir, whisper)
+        selftest_full.download_checks(rep, reinstall, out)
 
     if with_mcp:
         def mcp():
@@ -372,11 +393,28 @@ def run(with_mcp=True, out=print):
     return 1 if bad else 0
 
 
-def main(argv=None):
+def main(argv=None, models_dir=None):
     argv = sys.argv[1:] if argv is None else argv
+
+    def value(flag):
+        i = argv.index(flag) + 1 if flag in argv else len(argv)
+        return argv[i] if i < len(argv) else ""
+
+    reinstall = [k for k in value("--reinstall").split(",") if k]
+    if "--reinstall" in argv or "--download-check" in argv:
+        import selftest_full
+        if "--download-check" in argv:
+            return selftest_full.download_check(value("--download-check"), value("--download-dir"))
+        if not reinstall or not set(reinstall) <= set(selftest_full.DOWNLOADABLE):
+            print(f"--reinstall takes a comma separated list of: "
+                  f"{', '.join(selftest_full.DOWNLOADABLE)}")
+            return 2
     applog.setup(os.path.join(M.settings_dir(), "app.log"))      # so a packaged run leaves a record
-    return run(with_mcp="--no-mcp" not in argv, out=lambda m: print(m, flush=True))
+    return run(with_mcp="--no-mcp" not in argv, out=lambda m: print(m, flush=True),
+               full="--full" in argv, reinstall=reinstall, models_dir=models_dir)
 
 
 if __name__ == "__main__":
+    # selftest_full imports from "selftest": without this it would load a second copy
+    sys.modules.setdefault("selftest", sys.modules[__name__])
     sys.exit(main())

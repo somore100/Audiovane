@@ -5,6 +5,7 @@
 Starts the executable as `--mcp` (an MCP server on stdin/stdout), does the
 handshake and lists the tools. It needs no models and no running app, so it
 proves the frozen build starts, imports mcp_server and speaks the protocol.
+Then `--check-bundle` loads the data files speech and recognition need.
 Exits 0 on success, 1 on any failure. Stdlib only.
 """
 import json
@@ -14,6 +15,22 @@ import threading
 
 EXPECTED_TOOLS = {"speak", "list_voices", "transcribe", "status"}
 TIMEOUT = 120      # a frozen build can take a while on its first start
+
+
+def check_bundle(exe):
+    """Every bundled data file loads (`--check-bundle`, see bundle_check.py)."""
+    try:
+        r = subprocess.run([exe, "--check-bundle"], capture_output=True, text=True,
+                           timeout=600, errors="replace")
+    except subprocess.TimeoutExpired:
+        print("FAIL: --check-bundle timed out")
+        return 1
+    print(r.stdout)
+    if r.returncode != 0:
+        print(f"FAIL: --check-bundle exit code {r.returncode}")
+        print(r.stderr[-6000:])
+        return 1
+    return 0
 
 
 def main(exe):
@@ -66,4 +83,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print(__doc__)
         sys.exit(2)
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(sys.argv[1]) or check_bundle(sys.argv[1]))

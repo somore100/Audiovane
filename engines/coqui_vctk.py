@@ -5,6 +5,7 @@ shape when adding a new engine (Piper, Kokoro, Fish Speech, MeloTTS,
 ChatTTS, ...).
 """
 import os
+import re
 
 from .base import EngineSpec, dir_has_substantial_file, remove_incomplete
 from .paths import get_tts_cache_dir
@@ -51,7 +52,10 @@ def build(models_base):
         return _instance
 
     def list_voices():
-        return sorted(_get_instance().speakers or [])
+        # The model also lists an "ED\n" entry that is no speaker. It sorts first, so
+        # it was the default voice of the API.
+        ids = sorted(_get_instance().speakers or [])
+        return [v for v in ids if re.fullmatch(r"p\d+", v.strip())] or ids
 
     def synthesize(text, voice, out_path, language=None):
         _get_instance().tts_to_file(text=text, speaker=voice, file_path=out_path)

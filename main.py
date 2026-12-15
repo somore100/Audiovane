@@ -11,9 +11,17 @@ if "--mcp" in sys.argv[1:]:
 
 # Self-test mode: `Audiovane --selftest` checks the Local API and MCP server end to
 # end and exits with 0 (all passed) or 1. Like --mcp it runs before anything heavy loads.
-if "--selftest" in sys.argv[1:]:
+_FULL_TEST = any(a in sys.argv[1:] for a in ("--full", "--reinstall", "--download-check"))
+if "--selftest" in sys.argv[1:] and not _FULL_TEST:
     import selftest
     sys.exit(selftest.main())
+# The full test uses the models in this process, so it starts further down, once the
+# same library setup the window relies on has run.
+
+# `Audiovane --check-bundle`: load every bundled data file (CI runs this on builds).
+if "--check-bundle" in sys.argv[1:]:
+    import bundle_check
+    sys.exit(bundle_check.main())
 
 # ── AppImage: find the host's ALSA plugins (pipewire/pulse) ────────────────
 _ALSA_PLUGIN_MISSING = False
@@ -226,6 +234,10 @@ def _apply_agreed_tos_env_vars():
 # thread or TTS import), so a returning user never sees the dialog again.
 _apply_agreed_tos_env_vars()
 
+if "--selftest" in sys.argv[1:]:           # --full / --reinstall / --download-check
+    import selftest
+    sys.exit(selftest.main(models_dir=_MODELS_BASE))
+
 # ──────────────────────────────────────────────────────────────
 #  COLOURS
 # ──────────────────────────────────────────────────────────────
@@ -234,7 +246,7 @@ import autostart
 
 APP_LOG_PATH = None     # set at startup (see __main__); shown by "Open log"
 APP_NAME    = "Audiovane"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 SUPPORT_EMAIL = "support.somore100@gmail.com"
 # Relay web app that forwards feedback to SUPPORT_EMAIL (same Google Apps Script relay as
 # Arrows of War; see RELAY_APPS_SCRIPT in feedback.py). It can only receive reports and holds
@@ -1932,38 +1944,24 @@ class AIApp:
         threading.Thread(target=self._do_transcribe_file, args=(path,), daemon=True).start()
 
     def _do_transcribe_file(self, path):
-        tmp_wav = os.path.join(tempfile.gettempdir(), f"avs_filetx_{int(time.time())}.wav")
         try:
-            subtitles.extract_audio(path, tmp_wav)
             engine    = self.stt_engine.get()
             lang_disp = self.stt_lang_var.get()
-            self.root.after(0, lambda: self._set_stt_status(
-                "Transcribing... this can take a while for longer files", YELLOW))
             print(f"[AVS] File transcription: engine={engine} lang={lang_disp} file={os.path.basename(path)}")
             t0 = time.time()
 
+            def on_stage(_stage):
+                self.root.after(0, lambda: self._set_stt_status(
+                    "Transcribing... this can take a while for longer files", YELLOW))
+
             if engine.startswith("Whisper"):
-                model = get_whisper_model()
-                wlang = LANG_WHISPER[lang_disp]
-                result = model.transcribe(tmp_wav, language=wlang, fp16=False)
-                text = result["text"].strip()
+                text = subtitles.transcribe_file(
+                    path, whisper_model=get_whisper_model,
+                    language=LANG_WHISPER[lang_disp], on_stage=on_stage)
             else:
-                import wave
-                from vosk import KaldiRecognizer
                 vlang = LANG_VOSK[lang_disp]
-                vosk_model = get_vosk_model(vlang)
-                wf = wave.open(tmp_wav, "rb")
-                rec = KaldiRecognizer(vosk_model, wf.getframerate()); rec.SetWords(True)
-                pieces = []
-                while True:
-                    data = wf.readframes(4000)
-                    if not data:
-                        break
-                    if rec.AcceptWaveform(data):
-                        pieces.append(json.loads(rec.Result()).get("text", ""))
-                pieces.append(json.loads(rec.FinalResult()).get("text", ""))
-                wf.close()
-                text = " ".join(p for p in pieces if p).strip()
+                text = subtitles.transcribe_file(
+                    path, vosk_model=lambda: get_vosk_model(vlang), on_stage=on_stage)
 
             print(f"[AVS] File transcription done in {time.time()-t0:.1f}s, {len(text)} chars")
             if text:
@@ -1977,12 +1975,6 @@ class AIApp:
             traceback.print_exc()
             self.root.after(0, lambda err=str(e): messagebox.showerror("Transcription Error", err))
             self.root.after(0, lambda: self._set_stt_status("Error", RED))
-        finally:
-            try:
-                if os.path.isfile(tmp_wav):
-                    os.remove(tmp_wav)
-            except Exception:
-                pass
 
     def _stt_set_state(self, state):
         for w in self._stt_btn_frame.winfo_children(): w.destroy()
@@ -2104,36 +2096,17 @@ class AIApp:
     def _do_generate_captions(self, path):
         self.root.after(0, lambda: self.captions_status.config(
             text="Extracting audio...", fg=YELLOW))
-        tmp_wav = os.path.join(tempfile.gettempdir(),
-                                f"avs_captions_{int(time.time())}.wav")
+        stages = {"load": "Loading Whisper model...",
+                  "transcribe": "Transcribing... this can take a while for longer files"}
+
+        def on_stage(stage):
+            self.root.after(0, lambda: self.captions_status.config(
+                text=stages[stage], fg=YELLOW))
+
         try:
-            subtitles.extract_audio(path, tmp_wav)
-
-            self.root.after(0, lambda: self.captions_status.config(
-                text="Loading Whisper model...", fg=YELLOW))
-            model = get_whisper_model()
-            wlang = LANG_WHISPER[self.captions_lang_var.get()]
-
-            self.root.after(0, lambda: self.captions_status.config(
-                text="Transcribing... this can take a while for longer "
-                     "files", fg=YELLOW))
-            words = subtitles.transcribe_words(model, tmp_wav, language=wlang)
-            if not words:
-                raise RuntimeError("No speech detected in this file.")
-
-            captions = subtitles.chunk_into_captions(words)
-
-            fmt = self.captions_format_var.get()
-            ext = ".srt" if fmt == "SRT" else ".vtt"
-            out_path = os.path.splitext(path)[0] + ext
-            _n = 2
-            while os.path.exists(out_path):          # never replace a subtitle file that is already there
-                out_path = f"{os.path.splitext(path)[0]} ({_n}){ext}"
-                _n += 1
-            if fmt == "SRT":
-                subtitles.write_srt(captions, out_path)
-            else:
-                subtitles.write_vtt(captions, out_path)
+            out_path, captions = subtitles.make_captions(
+                path, get_whisper_model, self.captions_format_var.get(),
+                LANG_WHISPER[self.captions_lang_var.get()], on_stage=on_stage)
 
             self.root.after(0, lambda: self.captions_status.config(
                 text="Done!", fg=GREEN))
@@ -2147,12 +2120,6 @@ class AIApp:
                 text="Error", fg=RED))
             self.root.after(0, lambda err=str(e): messagebox.showerror(
                 "Captions failed", err))
-        finally:
-            if os.path.isfile(tmp_wav):
-                try:
-                    os.remove(tmp_wav)
-                except OSError:
-                    pass
 
     def _build_translator_frame(self):
         f = self._lf("Translator", fg_title=ORANGE)
@@ -3466,12 +3433,13 @@ def _do_download_model(self, key):
                 pass                 # the download below reports the real error
         if key == "whisper":
             import whisper
-            whisper.load_model("small")
+            downloads.with_retries(lambda: whisper.load_model("small"))
         elif key in TTS_ENGINES:
             def on_progress(done, total, k=key):
                 self._downloads.progress(k, done, total)
                 self.root.after(0, self._dl_refresh)
-            TTS_ENGINES[key].download(progress_cb=on_progress)
+            downloads.with_retries(
+                lambda: TTS_ENGINES[key].download(progress_cb=on_progress))
         return None
     except Exception as e:
         print(f"[AVS] download of {key} failed: {e}")
@@ -5124,15 +5092,26 @@ def _selftest_open(self):
     top = tk.Toplevel(self.root)
     top.title("Self-test")
     top.configure(bg=BG)
-    top.geometry("860x440")
+    top.geometry("860x520")
     self._st_win = top
+    full_var = tk.BooleanVar(value=False)
+    dl_var = tk.BooleanVar(value=False)
+    opts = tk.Frame(top, bg=BG); opts.pack(side="top", anchor="w", fill="x", padx=10, pady=(8, 0))
+    for var, label in ((full_var, "Full test: every voice engine, file import and captions (takes longer)"),
+                       (dl_var, "Also test a fresh download of Kokoro, VCTK and Whisper "
+                                "(about 750 MB, your models are not touched)")):
+        tk.Checkbutton(opts, text=label, variable=var, bg=BG, fg=FG, selectcolor=SURFACE,
+                       activebackground=BG, activeforeground=FG, font=("Segoe UI", 9),
+                       highlightthickness=0, anchor="w").pack(anchor="w")
+    # The buttons and status line are packed first, from the bottom: the text box
+    # asks for more height than the window has and would otherwise push them out.
+    bar = tk.Frame(top, bg=BG); bar.pack(side="bottom", fill="x", padx=10, pady=8)
+    state = tk.Label(top, text="", bg=BG, fg=FG_DIM, font=("Segoe UI", 9), anchor="w")
+    state.pack(side="bottom", fill="x", padx=10)
     txt = tk.Text(top, bg=SURFACE, fg=FG, font=("TkFixedFont", 9), relief="flat", wrap="word")
     txt.pack(fill="both", expand=True, padx=10, pady=(10, 4))
     for tag, col in (("PASS", GREEN), ("FAIL", RED), ("SKIP", YELLOW)):
         txt.tag_config(tag, foreground=col)
-    state = tk.Label(top, text="", bg=BG, fg=FG_DIM, font=("Segoe UI", 9), anchor="w")
-    state.pack(fill="x", padx=10)
-    bar = tk.Frame(top, bg=BG); bar.pack(fill="x", padx=10, pady=8)
 
     def out(line):
         print(line, flush=True)
@@ -5159,9 +5138,13 @@ def _selftest_open(self):
                      fg=FG_DIM)
         out("Uses the Local API. If it is off, a temporary background engine is started and stopped again.")
 
+        full = full_var.get()                  # Tk variables are read on the main thread
+        downloads_too = ("kokoro", "vctk", "whisper") if dl_var.get() else ()
+
         def work():
             try:
-                rc = selftest.run(out=out)
+                rc = selftest.run(out=out, full=full, reinstall=downloads_too,
+                                  models_dir=_MODELS_BASE, whisper=get_whisper_model)
             except Exception as e:
                 out(f"  [FAIL] the self-test crashed: {e!r}")
                 rc = 1
