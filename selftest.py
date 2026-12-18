@@ -234,6 +234,9 @@ def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whi
         return f"{d:.1f}s, {ctx['base']['sr']} Hz"
     rep.check("speech: baseline", baseline)
     if "base" not in ctx:
+        if ctx.get("started"):      # or the next run would talk to this engine, even from a newer build
+            autostart.headless_stop()
+        out("Cannot continue: no speech came out. See the app log for the reason.")
         return 1
     base = ctx["base"]
 
