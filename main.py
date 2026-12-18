@@ -65,6 +65,11 @@ try:
 except Exception as _e:
     print(f"[AVS] Warning: could not set up certifi CA bundle: {_e}")
 
+# Packaged Linux build: VCTK/XTTS run the system's espeak-ng, which must not see our libraries.
+import espeak_shim
+espeak_shim.install_if_packaged(os.path.join(
+    os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "Audiovane", "bin"))
+
 import model_lock
 import downloads
 import tempfiles
