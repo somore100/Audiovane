@@ -29,6 +29,7 @@ import wave
 import applog
 import autostart
 import mcp_server as M
+import version
 
 TEXT = "Hello there, this is a self test of the voice studio."
 
@@ -184,7 +185,7 @@ def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whi
     download afresh. `whisper` returns an already loaded model (the window passes its
     own, so it is not loaded twice)."""
     rep, ctx = Report(out), {}
-    out(f"Audiovane self-test  ->  {M.api_base()}")
+    out(f"Audiovane {version.FULL} self-test  ->  {M.api_base()}")
 
     def api_up():
         try:
