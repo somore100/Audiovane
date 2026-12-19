@@ -9,6 +9,10 @@ if "--mcp" in sys.argv[1:]:
     mcp_server.main()
     sys.exit(0)
 
+# Packaged Linux build: programs we start (espeak-ng, ffmpeg ...) must use the system's libraries.
+import system_libs
+system_libs.clean_if_packaged()
+
 from version import APP_VERSION, FULL as _FULL_VERSION
 print(f"Audiovane {_FULL_VERSION}", flush=True)          # which build is this? (never in --mcp mode)
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -68,11 +72,6 @@ try:
     os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
 except Exception as _e:
     print(f"[AVS] Warning: could not set up certifi CA bundle: {_e}")
-
-# Packaged Linux build: VCTK/XTTS run the system's espeak-ng, which must not see our libraries.
-import espeak_shim
-espeak_shim.install_if_packaged(os.path.join(
-    os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "Audiovane", "bin"))
 
 import model_lock
 import downloads
