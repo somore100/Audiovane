@@ -9,6 +9,8 @@ import os
 import sys
 import time
 
+import version
+
 MAX_BYTES = 1_000_000
 
 
@@ -61,7 +63,7 @@ def setup(path, max_bytes=MAX_BYTES):
     except OSError:
         return None
     fh.write(f"\n===== started {time.strftime('%Y-%m-%d %H:%M:%S')} "
-             f"(pid {os.getpid()}, args: {' '.join(sys.argv[1:]) or '-'}) =====\n")
+             f"(Audiovane {version.FULL}, pid {os.getpid()}, args: {' '.join(sys.argv[1:]) or '-'}) =====\n")
     sys.stdout = _Tee(sys.stdout, fh)
     sys.stderr = _Tee(sys.stderr, fh)
     return path

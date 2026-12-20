@@ -9,6 +9,14 @@ if "--mcp" in sys.argv[1:]:
     mcp_server.main()
     sys.exit(0)
 
+# Packaged Linux build: programs we start (espeak-ng, ffmpeg ...) must use the system's libraries.
+import system_libs
+system_libs.clean_if_packaged()
+
+from version import APP_VERSION, FULL as _FULL_VERSION
+print(f"Audiovane {_FULL_VERSION}", flush=True)          # which build is this? (never in --mcp mode)
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
 # Self-test mode: `Audiovane --selftest` checks the Local API and MCP server end to
 # end and exits with 0 (all passed) or 1. Like --mcp it runs before anything heavy loads.
 _FULL_TEST = any(a in sys.argv[1:] for a in ("--full", "--reinstall", "--download-check"))
@@ -246,7 +254,6 @@ import autostart
 
 APP_LOG_PATH = None     # set at startup (see __main__); shown by "Open log"
 APP_NAME    = "Audiovane"
-APP_VERSION = "1.3.1"
 SUPPORT_EMAIL = "support.somore100@gmail.com"
 # Relay web app that forwards feedback to SUPPORT_EMAIL (same Google Apps Script relay as
 # Arrows of War; see RELAY_APPS_SCRIPT in feedback.py). It can only receive reports and holds

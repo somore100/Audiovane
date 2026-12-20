@@ -23,3 +23,6 @@ claude.md
 
 # sync-tool conflict copies
 *.sync-conflict-*
+
+# written by the build workflow
+build_info.py

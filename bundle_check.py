@@ -37,7 +37,15 @@ def _korean():
     Transliter(academic).translit("한글")
 
 
-CHECKS = [("Whisper assets", _whisper), ("Speech text front-end", _tts_text),
+def _system_programs():
+    """A packaged Linux build must not pass its own libraries on (see system_libs.py)."""
+    import os
+    path = os.environ.get("LD_LIBRARY_PATH", "")
+    assert "_internal" not in path, f"started programs would load bundled libraries: {path}"
+
+
+CHECKS = [("System programs use system libraries", _system_programs),
+          ("Whisper assets", _whisper), ("Speech text front-end", _tts_text),
           ("Japanese dictionary", _japanese), ("Chinese dictionaries", _chinese),
           ("Korean", _korean)]
 
