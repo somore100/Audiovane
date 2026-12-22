@@ -194,7 +194,7 @@ On Windows run the same `--selftest` flag from a terminal; on macOS use `"/Appli
 | `voice_finder.py` | Voice measurements and the "find a voice by traits" window |
 | `live_pitch.py` | Real-time pitch shifter for the voice changer |
 | `subtitles.py` | Caption generation (SRT / VTT) |
-| `*.spec`, `build.py`, `build_appimage.sh`, `installer_public.iss` | Packaging for the three platforms |
+| `*.spec`, `build_appimage.sh`, `installer_public.iss` | Packaging for the three platforms |
 | `THIRD_PARTY_LICENSES.md` | Licenses of everything the app uses |
 
 ## 🚧 Known gaps

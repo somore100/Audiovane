@@ -3,7 +3,7 @@
 #  Audiovane — Linux AppImage build script
 #
 #  Prereqs (one-time):
-#    - Working venv per README (python3.10 -m venv venv --system-site-packages)
+#    - Working venv per README (python3.12 -m venv venv --system-site-packages)
 #    - pip install pyinstaller  (inside that venv)
 #    - fuse2 installed: sudo apt install libfuse2
 #
