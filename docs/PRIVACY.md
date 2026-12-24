@@ -18,7 +18,7 @@ Audiovane is a local-first app. This page lists what stays on your computer and 
 | What | When | What is sent |
 |---|---|---|
 | **Translator** | Only when you use it | Your text goes to Google Translate's web endpoint (`translate.googleapis.com`). Nothing else in the app translates over the network. The API's `/v1/audio/translations` is a Whisper feature and stays local. |
-| **Model downloads** | Only when you press a download button (or the installer's model options) | Standard HTTPS downloads. Kokoro comes from the kokoro-onnx GitHub releases, Vosk models from `alphacephei.com`, and VCTK / XTTS-v2 / Whisper through their libraries' own downloaders. |
+| **Model downloads** | Only when you press a download button | Standard HTTPS downloads. Kokoro comes from the kokoro-onnx GitHub releases, Vosk models from `alphacephei.com`, and VCTK / XTTS-v2 / Whisper through their libraries' own downloaders. |
 | **Python packages and PyTorch** | When you install from source, or install packages from *Models & Setup* | `pip` fetches packages from PyPI and PyTorch's wheel index. |
 | **Leave Feedback** | Only when you press Send | The message you wrote is sent through a Google Apps Script relay. Nothing is sent in the background. |
 

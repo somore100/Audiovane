@@ -56,8 +56,9 @@ def extract_audio(input_path, out_wav_path):
         )
     cmd = [exe, "-y", "-i", input_path, "-ac", "1", "-ar", "16000",
            "-vn", out_wav_path]
-    result = subprocess.run(cmd, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True)
+    # ffmpeg writes UTF-8 (file names, tags); the Windows code page cannot decode all of it
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             encoding="utf-8", errors="replace")
     if result.returncode != 0 or not os.path.isfile(out_wav_path):
         tail = (result.stderr or "")[-2000:]
         raise RuntimeError(f"ffmpeg failed to extract audio:\n{tail}")
@@ -188,6 +189,27 @@ def write_vtt(captions, path):
             f.write(c["text"] + "\n\n")
 
 
+def vosk_results(rec, chunks):
+    """Feed audio to a Vosk recognizer and return every result that has text.
+
+    AcceptWaveform() returns True at a pause. Reading Result() there closes the sentence,
+    so a long file is not held as one growing utterance; FinalResult() then has only
+    what came after the last one, so every result has to be kept."""
+    results = []
+    for data in chunks:
+        if rec.AcceptWaveform(data):
+            results.append(json.loads(rec.Result()))
+    results.append(json.loads(rec.FinalResult()))
+    return [r for r in results if r.get("text")]
+
+
+def word_segments(words):
+    """Caption-sized {"start", "end", "text"} segments from [{"word", "start", "end"}]."""
+    spaced = [{"word": " " + w["word"], "start": w["start"], "end": w["end"]} for w in words]
+    return [{"start": c["start"], "end": c["end"], "text": c["text"].replace("\n", " ")}
+            for c in chunk_into_captions(spaced)]
+
+
 def _temp_wav(prefix):
     fd, path = tempfile.mkstemp(prefix=prefix, suffix=".wav")
     os.close(fd)
@@ -218,16 +240,8 @@ def transcribe_file(path, whisper_model=None, vosk_model=None, language=None, on
         model = vosk_model() if callable(vosk_model) else vosk_model
         with wave.open(tmp, "rb") as wf:
             rec = KaldiRecognizer(model, wf.getframerate())
-            rec.SetWords(True)
-            pieces = []
-            while True:
-                data = wf.readframes(4000)
-                if not data:
-                    break
-                if rec.AcceptWaveform(data):
-                    pieces.append(json.loads(rec.Result()).get("text", ""))
-            pieces.append(json.loads(rec.FinalResult()).get("text", ""))
-        return " ".join(p for p in pieces if p).strip()
+            results = vosk_results(rec, iter(lambda: wf.readframes(4000), b""))
+        return " ".join(r["text"] for r in results).strip()
     finally:
         _remove(tmp)
 

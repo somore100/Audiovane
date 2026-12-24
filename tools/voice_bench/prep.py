@@ -21,6 +21,7 @@ Output goes outside the repository by default (your voice is personal data):
 Runs on CPU; uses CUDA for Whisper when available.
 """
 import argparse
+import glob
 import os
 import sys
 
@@ -52,6 +53,15 @@ def split_clips(y, sr, min_len, max_len, gap=0.3, top_db=35):
     return [(s, e) for s, e in out if e - s >= 1.0]
 
 
+def clear_previous(out):
+    """Remove the clips an earlier run left in `out`. A leftover reference set would still
+    be benchmarked, and a leftover held-out clip may be one the engines hear this time.
+    Only files with this script's own names are removed."""
+    for pattern in ("clips/clip_*.wav", "heldout/clip_*.wav", "refs/ref_*.wav"):
+        for path in glob.glob(os.path.join(glob.escape(out), pattern)):
+            os.remove(path)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("audio")
@@ -81,6 +91,7 @@ def main():
         print(f"loading Whisper '{a.whisper_model}' on {dev} (first run downloads it)")
         model = whisper.load_model(a.whisper_model, device=dev)
 
+    clear_previous(out)
     clips = []
     for i, (s, e) in enumerate(spans, 1):
         seg = y[int(s * sr):int(e * sr)]

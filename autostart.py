@@ -10,6 +10,7 @@ This runs when the user LOGS IN to their desktop session, not at machine boot
 before any login - that would need a system service, which a desktop app should
 not install on its own.
 """
+import hashlib
 import os
 import socket
 import subprocess
@@ -208,6 +209,34 @@ def _listener(port):
     return srv
 
 
+# ── talking to our own running copy ───────────────────────────────────────
+# The loopback ports are shared by everyone signed in to this computer, so each request
+# names the user and a copy only answers its own. Versions before this sent no name; the
+# second form keeps an upgrade able to find a copy of that age which is still running.
+def _user_tag():
+    home = os.path.expanduser("~")
+    return hashlib.sha256(home.encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
+def _request_line(verb):
+    return f"{verb} {APP_ID} {_user_tag()}"
+
+
+def _ask(verb, port, timeout=1.0):
+    for line in (_request_line(verb), f"{verb} {APP_ID}"):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=timeout) as c:
+                c.sendall(f"{line}\n".encode())
+                answer = c.recv(128).decode("utf-8", "replace").strip()
+        except ConnectionResetError:        # Windows: closed without an answer
+            answer = ""
+        except OSError:
+            return ""                       # nothing is listening
+        if answer:
+            return answer
+    return ""
+
+
 # ── single instance: a second launch just raises the first ────────────────
 def claim_instance(on_show, port=INSTANCE_PORT):
     """Returns (state, socket):
@@ -219,14 +248,9 @@ def claim_instance(on_show, port=INSTANCE_PORT):
     try:
         srv = _listener(port)
     except OSError:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=1.5) as c:
-                c.sendall(f"show {APP_ID}\n".encode())
-                if c.recv(8).startswith(b"ok"):
-                    return "running", None
-        except OSError:
-            pass
-        return "unknown", None
+        if _ask("show", port, timeout=1.5).startswith("ok"):
+            return "running", None
+        return "unknown", None              # something else, or another user's Audiovane
 
     def serve():
         while True:
@@ -237,7 +261,7 @@ def claim_instance(on_show, port=INSTANCE_PORT):
             with conn:
                 try:
                     conn.settimeout(1.0)
-                    if conn.recv(64).decode("utf-8", "replace").strip() == f"show {APP_ID}":
+                    if conn.recv(64).decode("utf-8", "replace").strip() == _request_line("show"):
                         conn.sendall(b"ok\n")
                         on_show()
                 except Exception:
@@ -268,11 +292,11 @@ def headless_serve(info, on_stop, port=HEADLESS_PORT, ready=None):
                 try:
                     conn.settimeout(1.0)
                     cmd = conn.recv(64).decode("utf-8", "replace").strip()
-                    if cmd == f"info {APP_ID}" and ready is not None and not ready.is_set():
+                    if cmd == _request_line("info") and ready is not None and not ready.is_set():
                         conn.sendall(b"starting\n")
-                    elif cmd == f"info {APP_ID}":
+                    elif cmd == _request_line("info"):
                         conn.sendall((f"headless pid={info['pid']} api={info['api']}\n").encode())
-                    elif cmd == f"stop {APP_ID}":
+                    elif cmd == _request_line("stop"):
                         conn.sendall(b"ok\n")
                         on_stop()
                 except Exception:
@@ -280,15 +304,6 @@ def headless_serve(info, on_stop, port=HEADLESS_PORT, ready=None):
 
     threading.Thread(target=serve, daemon=True).start()
     return srv
-
-
-def _ask(cmd, port, timeout=1.0):
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as c:
-            c.sendall(f"{cmd} {APP_ID}\n".encode())
-            return c.recv(128).decode("utf-8", "replace").strip()
-    except OSError:
-        return ""
 
 
 def headless_probe(port=HEADLESS_PORT):
