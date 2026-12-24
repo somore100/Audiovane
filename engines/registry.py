@@ -1,6 +1,6 @@
 """Aggregates every available TTS engine into one lookup table.
 
-main.py drives its Models table, download flow, and license-consent
+The app drives its Models table, download flow, and license-consent
 flow entirely off this dict - it never hardcodes an engine's name,
 path, or download logic itself. To add a new engine (Piper, Kokoro,
 Fish Speech, MeloTTS, ChatTTS, ...):

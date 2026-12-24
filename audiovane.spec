@@ -114,6 +114,11 @@ a = Analysis(
         'engines', 'engines.base', 'engines.paths', 'engines.registry',
         'engines.coqui_vctk', 'engines.coqui_xtts', 'engines.kokoro',
         'bundle_check', 'audio_fx', 'live_pitch', 'curve_editor', 'voice_finder', 'api_server',
+        # the app itself, split out of main.py
+        'appconfig', 'theme', 'languages', 'prefs', 'speech_models', 'mic_input', 'virtual_mic',
+        'api_backend', 'ui', 'ui.widgets', 'ui.settings', 'ui.microphone', 'ui.effects',
+        'ui.tts_tab', 'ui.stt_tab', 'ui.captions_tab', 'ui.translator_tab', 'ui.voice_changer',
+        'ui.models_panel', 'ui.vosk_panel', 'ui.api_panel',
         'TTS', 'TTS.api', 'TTS.tts', 'TTS.tts.configs.xtts_config',
         'TTS.tts.configs', 'TTS.tts.models', 'TTS.tts.utils',
         'TTS.tts.layers', 'TTS.utils.audio', 'TTS.utils.io',

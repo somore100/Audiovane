@@ -1,0 +1,355 @@
+"""The building blocks every panel uses: scrolling page, buttons, text boxes,
+the type-to-search drop-down and the number box next to a slider."""
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+from prefs import _open_folder
+from theme import BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, PURPLE, SURFACE
+
+
+class ScrollableFrame(tk.Frame):
+    def __init__(self, parent, **kw):
+        super().__init__(parent, **kw)
+        self._canvas = tk.Canvas(self, bg=BG, highlightthickness=0)
+        self._vsb    = ttk.Scrollbar(self, orient="vertical", command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._vsb.set)
+        self._vsb.pack(side="right", fill="y")
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self._canvas, bg=BG)
+        self._win  = self._canvas.create_window((0,0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", lambda _: self._canvas.configure(
+            scrollregion=self._canvas.bbox("all")))
+        self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfig(
+            self._win, width=e.width))
+        for s in ("<MouseWheel>","<Button-4>","<Button-5>"):
+            self._canvas.bind(s, self._scroll)
+
+    def _scroll(self, e):
+        if   e.num==4: self._canvas.yview_scroll(-1, "units")
+        elif e.num==5: self._canvas.yview_scroll( 1, "units")
+        else:          self._canvas.yview_scroll(int(-1*(e.delta/120)), "units")
+
+    def bind_all_mousewheel(self, w):
+        for s in ("<MouseWheel>","<Button-4>","<Button-5>"):
+            w.bind(s, self._scroll, add="+")
+        for c in w.winfo_children(): self.bind_all_mousewheel(c)
+
+
+class WidgetsMixin:
+    def _lf(self, title, fg_title=PURPLE):
+        f = tk.LabelFrame(self._inner, text=f"  {title}  ",
+                          bg=CARD, fg=fg_title, font=("Segoe UI",10,"bold"),
+                          bd=2, relief="groove", labelanchor="nw", padx=6, pady=6)
+        f.pack(fill="x", padx=10, pady=6)
+        return f
+
+    def _label(self, parent, text, fg=FG, font=("Segoe UI",9), **kw):
+        try:    bg = parent.cget("bg")
+        except: bg = BG
+        return tk.Label(parent, text=text, bg=bg, fg=fg, font=font, **kw)
+
+    def _btn(self, parent, text, cmd, color=SURFACE, fg=FG, bold=False, padx=12, pady=5):
+        f = ("Segoe UI",9,"bold") if bold else ("Segoe UI",9)
+        b = tk.Button(parent, text=text, command=cmd, bg=color, fg=fg,
+                      activebackground=self._lc(color), activeforeground=fg,
+                      relief="flat", cursor="hand2", padx=padx, pady=pady, font=f, bd=0)
+        b.bind("<Enter>", lambda e: b.config(bg=self._lc(color)))
+        b.bind("<Leave>", lambda e: b.config(bg=color))
+        return b
+
+    @staticmethod
+    def _lc(h):
+        r,g,b = int(h[1:3],16), int(h[3:5],16), int(h[5:7],16)
+        return f"#{min(255,r+28):02x}{min(255,g+28):02x}{min(255,b+28):02x}"
+
+    def _textarea(self, parent, height=6):
+        wrap = tk.Frame(parent, bg=BORDER, padx=1, pady=1)
+        wrap.pack(fill="x", padx=2, pady=(0,4))
+        t = tk.Text(wrap, height=height, bg=SURFACE, fg=FG,
+                    insertbackground=BLUE, relief="flat",
+                    font=("Segoe UI",10), wrap="word", padx=6, pady=6)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=t.yview)
+        t.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        t.pack(side="left", fill="both", expand=True)
+        def _mw(e):
+            if   e.num==4: t.yview_scroll(-1,"units")
+            elif e.num==5: t.yview_scroll( 1,"units")
+            else:          t.yview_scroll(int(-1*(e.delta/120)),"units")
+            return "break"
+        for s in ("<MouseWheel>","<Button-4>","<Button-5>"): t.bind(s, _mw)
+        return t
+
+    def _prog_widgets(self, parent, style="Loading"):
+        pf = tk.Frame(parent, bg=CARD); pf.pack(fill="x", padx=4, pady=(2,2))
+        lbl = self._label(pf, "", fg=FG_DIM, font=("Segoe UI",8)); lbl.pack(anchor="w")
+        bar = ttk.Progressbar(pf, style=f"{style}.Horizontal.TProgressbar",
+                               mode="indeterminate", length=400)
+        bar.pack(fill="x", pady=(2,0))
+        return lbl, bar
+
+    def _searchable_combo(self, parent, var, full_values, width, **pack_kw):
+        """A drop-down you can type into. Typing filters the list (entries
+        that START with what you typed first, then entries that contain it)
+        in our own popup, which never takes keyboard focus - so you keep
+        typing. Up/Down move, Enter picks, Esc cancels, click picks.
+        `var` only ever receives a real entry, never half-typed text.
+        Use cb.set_values(list) to change the list and state "normal" /
+        "disabled" (not "readonly"); cb.set(v) / cb.get() act on `var`."""
+        import tkinter.font as tkfont
+        root = self.root
+        disp = tk.StringVar(value=var.get())
+        cb = ttk.Combobox(parent, textvariable=disp, width=width,
+                          font=("Segoe UI", 9))
+        st = {"values": list(full_values), "matches": [], "pop": None, "lb": None}
+        NAV = {"Up", "Down", "Return", "KP_Enter", "Escape", "Tab", "ISO_Left_Tab",
+               "Left", "Right", "Home", "End", "Shift_L", "Shift_R", "Control_L",
+               "Control_R", "Alt_L", "Alt_R", "Caps_Lock"}
+
+        def _disabled():
+            return str(cb.cget("state")) == "disabled"
+
+        def _commit(value):
+            var.set(value)
+            disp.set(value)
+
+        def _sync_in(*_):
+            if disp.get() != var.get():
+                disp.set(var.get())
+        var.trace_add("write", _sync_in)
+
+        def _hide(revert=False):
+            pop = st["pop"]
+            if pop is not None:
+                try:
+                    pop.destroy()
+                except tk.TclError:
+                    pass
+            st["pop"] = st["lb"] = None
+            if revert:
+                disp.set(var.get())
+
+        def _rank(typed):
+            vals = st["values"]
+            if not typed:
+                return list(vals)
+            t = typed.lower()
+            first = [v for v in vals if v.lower().startswith(t)]
+            rest = [v for v in vals if t in v.lower() and v not in first]
+            return first + rest
+
+        def _pick_from_listbox(index):
+            if st["matches"] and 0 <= index < len(st["matches"]):
+                _commit(st["matches"][index])
+            _hide()
+            cb.icursor("end")
+            cb.selection_range(0, "end")
+
+        def _show(matches, current=None):
+            if _disabled():
+                return
+            if not matches:
+                _hide()
+                return
+            st["matches"] = matches
+            rows = min(len(matches), 10)
+            if st["pop"] is None:
+                pop = tk.Toplevel(root)
+                pop.withdraw()
+                pop.overrideredirect(True)
+                pop.configure(bg=BORDER)
+                frm = tk.Frame(pop, bg=SURFACE)
+                frm.pack(padx=1, pady=1, fill="both", expand=True)
+                lb = tk.Listbox(frm, exportselection=False, activestyle="none",
+                                bg=SURFACE, fg=FG, selectbackground=CYAN,
+                                selectforeground=BG, highlightthickness=0,
+                                borderwidth=0, font=("Segoe UI", 9), takefocus=0)
+                sb = ttk.Scrollbar(frm, orient="vertical", command=lb.yview,
+                                   takefocus=0)
+                lb.configure(yscrollcommand=sb.set)
+                lb.pack(side="left", fill="both", expand=True)
+                st["sb"] = sb
+                st["pop"], st["lb"] = pop, lb
+                # Listbox's own click binding would grab keyboard focus;
+                # take over the mouse handling so focus stays in the entry.
+                lb.bind("<Button-1>", lambda e: "break")
+                lb.bind("<B1-Motion>", lambda e: "break")
+                lb.bind("<ButtonRelease-1>",
+                        lambda e: (_pick_from_listbox(lb.nearest(e.y)), "break")[1])
+                lb.bind("<Motion>", lambda e: (lb.selection_clear(0, "end"),
+                                               lb.selection_set(lb.nearest(e.y))))
+            lb = st["lb"]
+            lb.delete(0, "end")
+            lb.insert("end", *matches)
+            lb.configure(height=rows)
+            if len(matches) > rows:
+                st["sb"].pack(side="right", fill="y")
+            else:
+                st["sb"].pack_forget()
+            f = tkfont.Font(font=("Segoe UI", 9))
+            need = max(f.measure(m) for m in matches[:300]) + 36
+            w = max(cb.winfo_width(), min(need, 560))
+            root.update_idletasks()
+            x = cb.winfo_rootx()
+            y = cb.winfo_rooty() + cb.winfo_height()
+            h = rows * (f.metrics("linespace") + 2) + 4
+            if y + h > root.winfo_screenheight():
+                y = max(0, cb.winfo_rooty() - h)
+            st["pop"].geometry(f"{w}x{h}+{x}+{y}")
+            st["pop"].deiconify()
+            st["pop"].lift()
+            lb.selection_clear(0, "end")
+            idx = matches.index(current) if current in matches else 0
+            lb.selection_set(idx)
+            lb.see(idx)
+
+        def _on_key_release(e):
+            if e.keysym in NAV:
+                return
+            _show(_rank(disp.get().strip()))
+
+        def _on_key_press(e):
+            if _disabled():
+                return
+            lb = st["lb"]
+            if e.keysym in ("Down", "Up"):
+                if st["pop"] is None:
+                    _show(_rank(""), var.get())
+                else:
+                    sel = lb.curselection()
+                    i = sel[0] if sel else -1
+                    i = min(i + 1, lb.size() - 1) if e.keysym == "Down" else max(i - 1, 0)
+                    lb.selection_clear(0, "end")
+                    lb.selection_set(i)
+                    lb.see(i)
+                return "break"
+            if e.keysym in ("Return", "KP_Enter"):
+                if st["pop"] is not None and lb.curselection():
+                    _pick_from_listbox(lb.curselection()[0])
+                else:
+                    typed = disp.get().strip().lower()
+                    exact = next((v for v in st["values"] if v.lower() == typed), None)
+                    if exact:
+                        _commit(exact)
+                    else:
+                        disp.set(var.get())
+                    _hide()
+                    cb.selection_range(0, "end")
+                return "break"
+            if e.keysym == "Escape":
+                _hide(revert=True)
+                return "break"
+
+        def _on_click(e):
+            if _disabled():
+                return "break"
+            if "arrow" in str(cb.identify(e.x, e.y)):
+                cb.focus_set()
+                if st["pop"] is not None:
+                    _hide()
+                else:
+                    _show(_rank(""), var.get())
+                return "break"
+            def _after():
+                cb.focus_set()
+                cb.selection_range(0, "end")
+                cb.icursor("end")
+                _show(_rank(""), var.get())
+            cb.after_idle(_after)
+
+        def _on_focus_out(e):
+            typed = disp.get().strip().lower()
+            exact = next((v for v in st["values"] if v.lower() == typed), None)
+            if exact:
+                _commit(exact)
+            else:
+                disp.set(var.get())
+            _hide()
+
+        def _outside(e):
+            if st["pop"] is None:
+                return
+            w = str(e.widget)
+            if w == str(cb) or w.startswith(str(st["pop"])):
+                return
+            _hide(revert=True)
+
+        cb.bind("<KeyPress>", _on_key_press)
+        cb.bind("<KeyRelease>", _on_key_release)
+        cb.bind("<Button-1>", _on_click)
+        cb.bind("<FocusOut>", _on_focus_out)
+        cb.bind("<Destroy>", lambda e: _hide() if e.widget is cb else None)
+        for seq in ("<Button-1>", "<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind_all(seq, _outside, add="+")
+
+        def set_values(values):
+            st["values"] = list(values)
+            if st["pop"] is not None:
+                _show(_rank(disp.get().strip()))
+        cb.set_values = set_values
+        cb.set = lambda v: _commit(v)       # act on `var`, not the display text
+        cb.get = lambda: var.get()
+        if pack_kw:
+            cb.pack(**pack_kw)
+        return cb
+
+    def _value_entry(self, parent, var, lo, hi, scale, fmt, unit):
+        """A small box next to a slider: shows the value and lets you TYPE
+        an exact one (Enter or click away to apply; Esc cancels). The shown
+        number is var * scale (e.g. speed 1.5 -> 150 %). Out-of-range input
+        is clamped to the slider's range, junk reverts."""
+        sv = tk.StringVar()
+        st = {"dirty": False}
+        e = tk.Entry(parent, textvariable=sv, width=6, justify="right",
+                     bg=SURFACE, fg=CYAN, insertbackground=CYAN, relief="flat",
+                     font=("Segoe UI", 9, "bold"), highlightthickness=1,
+                     highlightbackground=BORDER, highlightcolor=CYAN)
+        e.pack(side="left", padx=(0, 0))
+        tk.Label(parent, text=unit, bg=CARD, fg=FG_DIM,
+                 font=("Segoe UI", 9)).pack(side="left", padx=(2, 0))
+
+        def show(*_):
+            if not st["dirty"]:
+                try:
+                    sv.set(fmt.format(var.get() * scale))
+                except (tk.TclError, ValueError):
+                    pass
+
+        def commit(_e=None):
+            txt = sv.get().strip().lower()
+            for junk in ("%", "x", "st", "semitones"):
+                txt = txt.replace(junk, "")
+            txt = txt.replace(",", ".").strip()
+            st["dirty"] = False
+            try:
+                v = min(max(float(txt) / scale, lo), hi)
+                var.set(v)
+            except ValueError:
+                pass
+            show()
+            return "break" if _e is not None and _e.keysym == "Return" else None
+
+        def cancel(_e=None):
+            st["dirty"] = False
+            show()
+            parent.focus_set()
+            return "break"
+
+        def on_key(ev):
+            if ev.keysym not in ("Return", "KP_Enter", "Escape", "Tab"):
+                st["dirty"] = True
+
+        e.bind("<KeyRelease>", on_key)
+        e.bind("<Return>", commit)
+        e.bind("<KP_Enter>", commit)
+        e.bind("<FocusOut>", commit)
+        e.bind("<Escape>", cancel)
+        e.bind("<FocusIn>", lambda ev: e.after_idle(lambda: e.selection_range(0, "end")))
+        var.trace_add("write", show)
+        show()
+        return e
+
+    def _open_folder_ui(self, path):
+        err = _open_folder(path)
+        if err:
+            messagebox.showerror("Open folder", err)

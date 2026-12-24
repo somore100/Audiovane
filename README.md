@@ -187,7 +187,12 @@ On Windows run the same `--selftest` flag from a terminal; on macOS use `"/Appli
 
 | File | Purpose |
 |---|---|
-| `main.py` | The application and its interface |
+| `main.py` | Entry point: startup checks and the window that puts the panels together |
+| `ui/` | The window, one module per tab or panel (`widgets.py` holds the shared building blocks) |
+| `theme.py` | The colours |
+| `api_backend.py` | What the Local API runs, in the window and in the background engine |
+| `speech_models.py`, `mic_input.py`, `virtual_mic.py` | Speech-to-text models, microphone and virtual-microphone handling |
+| `appconfig.py`, `prefs.py`, `languages.py` | Model paths and engine list, saved preferences, language and voice tables |
 | `engines/` | The TTS engines (Kokoro, VCTK, XTTS-v2), model paths and downloads |
 | `audio_fx.py` | Speed, pitch, volume and depth processing, curve maths |
 | `curve_editor.py` | The curve editor window |
