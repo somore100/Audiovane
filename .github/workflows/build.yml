@@ -53,17 +53,6 @@ jobs:
       run: python ci_smoke.py dist\Audiovane\Audiovane.exe
       shell: cmd
 
-    - name: Prepare bundled Python 3.12
-      run: |
-        mkdir python_bundled
-        curl -L "https://www.python.org/ftp/python/3.12.7/python-3.12.7-embed-amd64.zip" -o python_embed.zip
-        tar -xf python_embed.zip -C python_bundled
-        curl -L "https://bootstrap.pypa.io/get-pip.py" -o get-pip.py
-        powershell -Command "(Get-Content python_bundled\python312._pth) -replace '#import site','import site' | Set-Content python_bundled\python312._pth"
-        python_bundled\python.exe get-pip.py --no-warn-script-location
-        del get-pip.py
-      shell: cmd
-
     - name: Bundle espeak-ng for installer
       run: |
         mkdir espeak_bundled

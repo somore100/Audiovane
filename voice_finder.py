@@ -350,6 +350,9 @@ class VoiceFinder:
             if key not in have:
                 self.eng_vars[key].set(False)
                 cb.config(state="disabled", text=f"{ENGINE_NAMES[key]} (not installed)")
+            elif str(cb.cget("state")) == "disabled":      # installed since the last look
+                self.eng_vars[key].set(True)
+                cb.config(state="normal", text=ENGINE_NAMES[key])
         langs = sorted({LANG_NAMES.get(e["lang"], "") for e in self.catalog
                         if e["lang"] != "*"} - {""})
         self.lang_box.config(values=["Any"] + langs)

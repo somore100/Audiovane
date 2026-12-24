@@ -35,7 +35,7 @@ def run(backend, port, token="", control_port=autostart.HEADLESS_PORT, log=print
         {"pid": os.getpid(), "api": port}, stop.set, port=control_port, ready=ready)
     if ctl is None:
         log(f"[AVS] headless: another background engine is already running (control port "
-            f"{control_port}); exiting", flush=True)
+            f"{control_port} is taken, possibly by another user's); exiting", flush=True)
         return 1
     try:
         api = api_server.ApiServer(backend, port, token, log=log, allow_no_key=allow_no_key)

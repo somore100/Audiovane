@@ -189,8 +189,13 @@ def send_via_endpoint(endpoint, to_addr, subject, body, timeout=15, extra=None):
                                  headers={"Content-Type": "text/plain;charset=utf-8"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         text = r.read().decode("utf-8", "replace")
-        if r.status >= 400 or '"ok":false' in text.replace(" ", "").lower():
-            raise RuntimeError(f"The relay rejected the report ({r.status}): {text[:120]}")
+        # only the relay's own "ok": true counts: a sign-in or error page can also be HTTP 200
+        try:
+            sent = json.loads(text).get("ok") is True
+        except (ValueError, AttributeError):
+            sent = False
+        if r.status >= 400 or not sent:
+            raise RuntimeError(f"The relay did not accept the report ({r.status}): {text[:120]}")
 
 
 def _open_shortened(make_url, body, limit):

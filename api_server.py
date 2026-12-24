@@ -10,6 +10,7 @@ OpenAI-compatible endpoints (so "custom / local OpenAI provider" settings work):
 Extras:
     GET  /v1/voices   GET /health
     /v1/audio/speech also accepts: language, pitch, volume, depth
+    response_format: wav (default), mp3, flac, ogg, opus, pcm (16-bit mono at 24000 Hz)
 
 Security model (changed):
   * An API key is REQUIRED unless the caller passes allow_no_key=True. Use
@@ -28,6 +29,7 @@ import io
 import json
 import model_lock
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -61,6 +63,18 @@ MAX_PART_HEADER = 8192
 
 # ffmpeg demuxers we allow. Everything else (hls, concat, dash, sdp, image2, lavfi ...) is refused.
 FFMPEG_FORMAT_WHITELIST = "wav,flac,ogg,mp3,aac,aiff,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+
+SPEECH_FORMATS = ("wav", "mp3", "flac", "ogg", "opus", "pcm")
+PCM_RATE = 24000                    # what OpenAI clients assume for headerless "pcm"
+
+
+def base_language(value):
+    """"pt-BR" / "zh_CN" / "de-DE" -> "pt" / "zh" / "de": the models know languages, not
+    regions. Anything else (such as the name "German") is returned as it was."""
+    if not value:
+        return value
+    m = re.match(r"\s*([A-Za-z]{2,3})[-_]", value)
+    return m.group(1).lower() if m else value
 
 
 class ApiError(Exception):
@@ -99,11 +113,32 @@ def ensure_token(prefs_path):
 
 
 # ---- audio helpers (lazy imports: numpy/soundfile only when used) ----------
+def _pcm(wav_path):
+    """The WAV's audio as headerless 16-bit little-endian mono at PCM_RATE."""
+    import numpy as np
+    import soundfile as sf
+    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+    y = y.mean(axis=1)
+    if sr != PCM_RATE:
+        try:
+            import soxr
+            y = soxr.resample(y, sr, PCM_RATE)
+        except ImportError:
+            from math import gcd
+            from scipy.signal import resample_poly
+            g = gcd(sr, PCM_RATE)
+            y = resample_poly(y, PCM_RATE // g, sr // g)
+    return (np.clip(y, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+
+
 def encode_audio(wav_path, fmt):
     """Return (bytes, content_type) for the WAV at wav_path in the requested
-    format. Falls back to WAV when the format can't be written."""
+    format. mp3 / flac / ogg / opus fall back to WAV (and say so in the content
+    type) when this libsndfile can't write them."""
     fmt = (fmt or "wav")
     fmt = fmt.lower() if isinstance(fmt, str) else "wav"
+    if fmt == "pcm":
+        return _pcm(wav_path), "audio/pcm"
     if fmt != "wav":
         try:
             import soundfile as sf
@@ -675,10 +710,13 @@ class ApiServer:
                     if v is not None and (not isinstance(v, str) or len(v) > 512):
                         raise ApiError(400, f"'{k}' must be a short string.")
                     return v
-                args = (text, opt("model"), opt("voice"), opt("language"),
+                args = (text, opt("model"), opt("voice"), base_language(opt("language")),
                         num("speed", 1.0, 0.25, 4.0), num("pitch", 0.0, -12.0, 12.0),
                         num("volume", 1.0, 0.0, 2.0), num("depth", 0.0, -8.0, 8.0))
-                fmt = opt("response_format")
+                fmt = (opt("response_format") or "wav").lower()
+                if fmt not in SPEECH_FORMATS:       # said before any speech is made
+                    raise ApiError(400, f"response_format '{fmt[:20]}' is not supported. "
+                                        f"Use one of: {', '.join(SPEECH_FORMATS)}.")
                 with api._lock:
                     wav = api.backend.tts(*args)
                 try:
@@ -703,7 +741,8 @@ class ApiServer:
                     try:
                         extra = {"words": True} if want_words else {}
                         res = api.backend.stt(wav, fields.get("model"),
-                                              fields.get("language") or None, translate, **extra)
+                                              base_language(fields.get("language")) or None,
+                                              translate, **extra)
                     finally:
                         try: os.remove(wav)
                         except OSError: pass
@@ -712,7 +751,8 @@ class ApiServer:
                 segs = res.get("segments") or []
                 if fmt == "text":
                     self._send(200, text + "\n", "text/plain; charset=utf-8")
-                elif fmt in ("srt", "vtt") and segs:
+                elif fmt in ("srt", "vtt") and (segs or not text.strip()):
+                    # no speech is an empty subtitle file, not a JSON reply
                     out = ["WEBVTT\n"] if fmt == "vtt" else []
                     for i, s in enumerate(segs, 1):
                         if fmt == "srt": out.append(str(i))

@@ -573,9 +573,11 @@ def auto_detect_mic(mic_list):
 # ──────────────────────────────────────────────────────────────
 def google_translate(text, src, tgt):
     if src == tgt: return text
-    params = urllib.parse.urlencode({"client":"gtx","sl":src,"tl":tgt,"dt":"t","q":text})
+    # the text goes in the body: in the URL a long one is refused (HTTP 400)
+    params = urllib.parse.urlencode({"client":"gtx","sl":src,"tl":tgt,"dt":"t"})
     req = urllib.request.Request(
         f"https://translate.googleapis.com/translate_a/single?{params}",
+        data=urllib.parse.urlencode({"q":text}).encode("utf-8"),
         headers={"User-Agent":"Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=8) as r:
         data = json.loads(r.read().decode())
@@ -730,6 +732,26 @@ class _DCBlockStream:
         out = np.clip(a.astype(np.float32) - self._dc, -32768, 32767).astype(np.int16)
         _MIC_LEVEL[0] = float(np.sqrt(np.mean(np.square(out.astype(np.float32)))))
         return out.tobytes()
+
+    def __getattr__(self, name):          # close(), pyaudio_stream, ...
+        return getattr(self._inner, name)
+
+
+class _ListenStopped(Exception):
+    """Stop was pressed while listen() was waiting or capturing."""
+
+
+class _StoppableStream:
+    """Proxy for the microphone stream. SpeechRecognition's listen() has no way to be
+    cancelled, so the next read after should_stop() turns true raises _ListenStopped."""
+    def __init__(self, inner, should_stop):
+        self._inner = inner
+        self._should_stop = should_stop
+
+    def read(self, size):
+        if self._should_stop():
+            raise _ListenStopped()
+        return self._inner.read(size)
 
     def __getattr__(self, name):          # close(), pyaudio_stream, ...
         return getattr(self._inner, name)
@@ -2022,7 +2044,7 @@ class AIApp:
         self.start_equalizer()
 
     def _stt_overwrite(self):
-        self.transcript.delete("1.0", tk.END); self.live_word_var.set("")
+        self.clear_transcript()
         self.is_listening = True; self._stt_set_state("listening")
         self._set_stt_status("Listening...", GREEN)
         threading.Thread(target=self._listen_loop, daemon=True).start()
@@ -2406,19 +2428,23 @@ class AIApp:
             self._vc_cfg = cfg
         self._vc_running = True
         self._vc_status.config(text="Running...", fg=GREEN)
-        threading.Thread(target=self._vc_loop, daemon=True).start()
+        # Start and Stop each begin a new generation: a loop from before (it may still be
+        # loading a model or waiting on the mic) sees it is out of date and ends.
+        self._vc_gen = getattr(self, "_vc_gen", 0) + 1
+        threading.Thread(target=self._vc_loop, args=(self._vc_gen,), daemon=True).start()
 
     def _vc_stop(self):
         self._vc_running = False
+        self._vc_gen = getattr(self, "_vc_gen", 0) + 1
         self.root.after(0, lambda: self._vc_status.config(text="Stopped", fg=FG_DIM))
 
-    def _vc_loop(self):
+    def _vc_loop(self, gen):
         mode = self.vc_mode.get()
 
         if "TTS pipeline" in mode:
-            self._vc_pipeline()
+            self._vc_pipeline(gen)
         else:
-            self._vc_live_loop()
+            self._vc_live_loop(gen)
 
     def _build_footer(self):
         f = tk.Frame(self._inner, bg=BG); f.pack(fill="x", padx=10, pady=(4,14))
@@ -2504,15 +2530,19 @@ class AIApp:
     def get_next_filename(self):
         folder = self.save_path_var.get()
         if not folder: messagebox.showerror("Error", "Please select a save folder."); return None
-        os.makedirs(folder, exist_ok=True)
-        i = 1
-        while True:
-            p = os.path.join(folder, f"ai_voice{i}.wav")
-            try:
-                open(p, "xb").close()      # reserve the name now, so a second quick Save gets the next one
-                return p
-            except FileExistsError:
-                i += 1
+        try:
+            os.makedirs(folder, exist_ok=True)
+            i = 1
+            while True:
+                p = os.path.join(folder, f"ai_voice{i}.wav")
+                try:
+                    open(p, "xb").close()  # reserve the name now, so a second quick Save gets the next one
+                    return p
+                except FileExistsError:
+                    i += 1
+        except OSError as e:               # read-only folder, unplugged drive, a file in the way ...
+            messagebox.showerror("Save", f"Could not save in this folder:\n{folder}\n\n{e}")
+            return None
 
     def _get_text(self):
         t = self.text_entry.get("1.0", tk.END).strip()
@@ -2872,16 +2902,30 @@ class AIApp:
                 "Listening..." if self.is_listening else "Press Start to begin", FG_DIM))
 
     def clear_transcript(self):
+        # words still on their way belong to the text that was just removed
+        self._transcript_epoch = getattr(self, "_transcript_epoch", 0) + 1
         self.transcript.delete("1.0", tk.END); self.live_word_var.set("")
 
     def _set_stt_status(self, t, c=FG_DIM):
         self.stt_dot.config(fg=c); self.status_label.config(text=t, fg=c)
 
-    def _push_words(self, text):
+    def _push_words(self, text, epoch=None):
+        """Add `text` to the transcript word by word. `epoch` is the transcript's state when
+        the phrase was heard: after Clear or Overwrite the rest of it is dropped."""
+        if epoch is None:
+            epoch = getattr(self, "_transcript_epoch", 0)
+
+        def add(word):
+            if epoch != getattr(self, "_transcript_epoch", 0):
+                return
+            self.live_word_var.set(word)
+            self.transcript.insert(tk.END, word+" ")
+            self.transcript.see(tk.END)
+
         for word in text.split():
-            self.root.after(0, lambda w=word: self.live_word_var.set(w))
-            self.root.after(0, lambda w=word: self.transcript.insert(tk.END, w+" "))
-            self.root.after(0, lambda: self.transcript.see(tk.END))
+            if epoch != getattr(self, "_transcript_epoch", 0):
+                break
+            self.root.after(0, lambda w=word: add(w))
             time.sleep(0.07)
         self.root.after(0, lambda: self.live_word_var.set(""))
 
@@ -2924,9 +2968,9 @@ class AIApp:
             print(f"[AVS] Save recording failed: {e!r}", flush=True)
 
     def _listen_loop(self):
-        # Every Start / Continue / Overwrite begins a new loop with a new generation number. A
-        # previous loop may still be blocked in listen() (it has no timeout); when it wakes up
-        # it sees it is stale and ends without touching the transcript or the status line.
+        # Every Start / Continue / Overwrite begins a new loop with a new generation number.
+        # Stop, or a newer loop, ends a listen() in progress through _StoppableStream, so the
+        # microphone closes at once and nothing said afterwards is heard or recorded.
         self._listen_gen = gen = getattr(self, "_listen_gen", 0) + 1
         st = {}
         try:
@@ -2970,13 +3014,16 @@ class AIApp:
             try:
                 with self._open_mic(mic_index) as source:
                     self.recognizer.adjust_for_ambient_noise(source, duration=0.5)
+                    source.stream = _StoppableStream(
+                        source.stream, lambda: not self.is_listening or gen != self._listen_gen)
                     while self.is_listening and gen == self._listen_gen:
                         try:
                             self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
                             self.root.after(0, lambda: self.live_word_var.set(""))
                             audio = self.recognizer.listen(source, phrase_time_limit=7)
-                            if gen != self._listen_gen:
-                                break              # a newer loop took over while this one waited
+                            if not self.is_listening or gen != self._listen_gen:
+                                break              # stopped, or a newer loop took over
+                            epoch = getattr(self, "_transcript_epoch", 0)
                             self._rec_write(audio, st)
                             self.root.after(0, lambda: self._set_stt_status("Processing...", YELLOW))
                             raw = np.frombuffer(
@@ -2985,8 +3032,10 @@ class AIApp:
                             result = model.transcribe(raw, language=wlang, fp16=False)
                             text = result["text"].strip()
                             if text:
-                                self._push_words(text)
+                                self._push_words(text, epoch)
                                 self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
+                        except _ListenStopped:
+                            break
                         except OSError:
                             raise   # PortAudio stream died - surface it, don't spin
                         except Exception:
@@ -2999,29 +3048,42 @@ class AIApp:
                 self.root.after(0, lambda: self._set_stt_status("Mic error", RED))
                 self.root.after(0, lambda: self._stt_set_state("idle"))
                 self.is_listening = False
+                return
 
         elif engine.startswith("Vosk"):
-            from vosk import KaldiRecognizer
             vlang = LANG_VOSK[lang_disp]
             self.root.after(0, lambda: self._set_stt_status(f"Loading Vosk ({vlang})...", YELLOW))
             try:
+                from vosk import KaldiRecognizer
                 vosk_model = get_vosk_model(vlang)
             except FileNotFoundError as e:
                 self.root.after(0, lambda e=e, v=vlang: self._vosk_missing_prompt(v, str(e)))
                 self.root.after(0, lambda: self._set_stt_status("Model not found", RED))
                 self.root.after(0, lambda: self._stt_set_state("idle"))
                 self.is_listening = False; return
+            except Exception as e:      # a damaged or half-copied model folder
+                print(f"[AVS] Vosk load failed: {e!r}", flush=True)
+                _m = (f"Couldn't load the Vosk model for '{vlang}':\n{e}\n\n"
+                      f"Delete this folder and download the model again:\n"
+                      f"{os.path.join(VOSK_MODEL_DIR, vlang)}")
+                self.root.after(0, lambda m=_m: messagebox.showerror("Vosk Model Error", m))
+                self.root.after(0, lambda: self._set_stt_status("Model error", RED))
+                self.root.after(0, lambda: self._stt_set_state("idle"))
+                self.is_listening = False; return
 
             try:
                 with self._open_mic(mic_index) as source:
                     self.recognizer.adjust_for_ambient_noise(source, duration=0.5)
+                    source.stream = _StoppableStream(
+                        source.stream, lambda: not self.is_listening or gen != self._listen_gen)
                     while self.is_listening and gen == self._listen_gen:
                         try:
                             self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
                             self.root.after(0, lambda: self.live_word_var.set(""))
                             audio = self.recognizer.listen(source, phrase_time_limit=7)
-                            if gen != self._listen_gen:
-                                break              # a newer loop took over while this one waited
+                            if not self.is_listening or gen != self._listen_gen:
+                                break              # stopped, or a newer loop took over
+                            epoch = getattr(self, "_transcript_epoch", 0)
                             self._rec_write(audio, st)
                             raw = audio.get_raw_data(convert_rate=16000, convert_width=2)
                             # A fresh recognizer per phrase + FinalResult: PartialResult() of a
@@ -3030,8 +3092,10 @@ class AIApp:
                             rec.AcceptWaveform(raw)
                             text = json.loads(rec.FinalResult()).get("text", "").strip()
                             if text:
-                                self._push_words(text)
+                                self._push_words(text, epoch)
                                 self.root.after(0, lambda: self._set_stt_status("Listening...", GREEN))
+                        except _ListenStopped:
+                            break
                         except OSError:
                             raise   # PortAudio stream died - surface it, don't spin
                         except Exception:
@@ -3044,9 +3108,10 @@ class AIApp:
                 self.root.after(0, lambda: self._set_stt_status("Mic error", RED))
                 self.root.after(0, lambda: self._stt_set_state("idle"))
                 self.is_listening = False
+                return
 
         if gen == self._listen_gen:                 # a stale loop must not overwrite the new one's status
-            self.root.after(0, lambda: self._set_stt_status("Idle", FG_DIM))
+            self.root.after(0, lambda: self._set_stt_status("Stopped", FG_DIM))
             self.root.after(0, lambda: self.live_word_var.set(""))
 
     def minimized_mode(self):
@@ -3196,7 +3261,10 @@ def _set_model_status(self, key, ok, text=None):
             btn.pack_forget()
     elif ok is False:
         status.config(text=text or "Missing", fg=RED)
-        btn.pack(side="right", padx=4)
+        if key in PKG_MAP and getattr(sys, "frozen", False):
+            btn.pack_forget()        # a packaged build cannot install packages
+        else:
+            btn.pack(side="right", padx=4)
     else:
         status.config(text=text or "Checking...", fg=YELLOW)
         btn.pack_forget()
@@ -3216,21 +3284,14 @@ def _do_check_models(self):
         except Exception:      # a half-installed package can fail in other ways
             return False
 
-    # Packages
-    self.root.after(0, lambda: self._set_model_status("tts_pkg", None))
-    ok = check_pkg("TTS")
-    self.root.after(0, lambda o=ok: self._set_model_status("tts_pkg", o,
-        "Installed" if o else "Missing"))
-
-    self.root.after(0, lambda: self._set_model_status("whisper_pkg", None))
-    ok = check_pkg("whisper")
-    self.root.after(0, lambda o=ok: self._set_model_status("whisper_pkg", o,
-        "Installed" if o else "Missing"))
-
-    self.root.after(0, lambda: self._set_model_status("vosk_pkg", None))
-    ok = check_pkg("vosk")
-    self.root.after(0, lambda o=ok: self._set_model_status("vosk_pkg", o,
-        "Installed" if o else "Missing"))
+    # Packages. A packaged build cannot install one, so it does not say "Missing"
+    # (that word is what "Download Missing" looks for).
+    absent = "Not included" if getattr(sys, "frozen", False) else "Missing"
+    for key, imp in (("tts_pkg", "TTS"), ("whisper_pkg", "whisper"), ("vosk_pkg", "vosk")):
+        self.root.after(0, lambda k=key: self._set_model_status(k, None))
+        ok = check_pkg(imp)
+        self.root.after(0, lambda k=key, o=ok: self._set_model_status(k, o,
+            "Installed" if o else absent))
 
     # Whisper model
     self.root.after(0, lambda: self._set_model_status("whisper", None))
@@ -3310,6 +3371,9 @@ def _install_pip_package(self, key):
     (tts_pkg / whisper_pkg / vosk_pkg). Worker thread; returns None on
     success, else a short error. The tracker draws the progress."""
     import subprocess, sys
+    if getattr(sys, "frozen", False):
+        # sys.executable is Audiovane itself there: "-m pip" would only start the app again
+        return "A packaged build cannot install packages - download the latest release instead"
     pip = [sys.executable, "-m", "pip", "install"]
     cmds = [pip + [PKG_MAP[key]]]
     # TTS needs torch, which isn't declared as its pip dependency here
@@ -4211,7 +4275,8 @@ def _vc_report(self, err):
         messagebox.showerror("Voice Changer", payload)
 
 
-def _vc_play(self, path, cfg):
+def _vc_play(self, path, cfg, alive):
+    """Play one converted sentence; ends early when alive() turns false."""
     procs = []
     if cfg["vmic"]:
         try:
@@ -4222,7 +4287,7 @@ def _vc_play(self, path, cfg):
         pygame.mixer.music.load(path)
         pygame.mixer.music.play()
     try:
-        while self._vc_running:
+        while alive():
             busy = any(p.poll() is None for p in procs) or (
                 cfg["playback"] and pygame.mixer.music.get_busy())
             if not busy:
@@ -4272,12 +4337,15 @@ def _vc_resolve_live(self):
     return cfg, None
 
 
-def _vc_live_loop(self):
+def _vc_live_loop(self, gen):
     import numpy as np
     from live_pitch import PitchShifter
     cfg = self._vc_cfg
     pacat = shutil.which("pacat")
     outs = []
+
+    def alive():
+        return self._vc_running and gen == self._vc_gen
 
     def _open_out(rate, device):
         if sys.platform in _VMIC_CABLE:
@@ -4310,7 +4378,7 @@ def _vc_live_loop(self):
                   f"playback={cfg['playback']} latency~{shifter.latency_samples / rate * 1000:.0f}ms",
                   flush=True)
             shown = None
-            while self._vc_running:
+            while alive():
                 data = source.stream.read(chunk)
                 x = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
                 semis = float(getattr(self, "_fx_vals", {}).get("vc_pitch", 0.0))
@@ -4329,7 +4397,7 @@ def _vc_live_loop(self):
                         text=f"Live pitch: {s:+.1f} semitones", fg=GREEN))
     except Exception as e:
         print(f"[AVS] live pitch error: {e!r}", flush=True)
-        if self._vc_running:
+        if alive():
             self.root.after(0, lambda err=str(e): self._vc_status.config(
                 text=f"Error: {err[:60]}", fg=RED))
     finally:
@@ -4342,7 +4410,8 @@ def _vc_live_loop(self):
                 p.terminate()
             except Exception:
                 pass
-        self._vc_running = False
+        if gen == self._vc_gen:             # an old loop must not switch a newer one off
+            self._vc_running = False
 
 
 def _vc_synth(self, cfg, text, out):
@@ -4370,16 +4439,14 @@ def _voiced_seconds(pcm16k, threshold):
     return n * 0.02
 
 
-def _vc_pipeline(self):
+def _vc_pipeline(self, gen):
     """STT -> TTS voice changer. This thread only listens (mic opened and
     calibrated once); a second worker thread does hear/speak/play so the
     next phrase is already being captured meanwhile."""
     import numpy as np
     import queue
     cfg = self._vc_cfg
-    self._vc_gen = getattr(self, "_vc_gen", 0) + 1
-    gen = self._vc_gen
-    self._vc_speaking = False       # True while our own voice is playing
+    self._vc_speaking = False      # True while our own voice is playing
     self._vc_speak_seq = 0          # bumps every time playback starts
     self._vc_speak_end = 0.0        # grace period after playback ends
 
@@ -4513,6 +4580,8 @@ def _vc_pipeline(self):
                     if isinstance(got, Exception):
                         raise got
                     tmp = got
+                    if not alive():          # stopped while this sentence was being made
+                        break
                     if first:
                         first = False
                         t_spk = time.time()
@@ -4524,7 +4593,7 @@ def _vc_pipeline(self):
                     self._vc_speaking = True
                     self._vc_speak_seq += 1
                     try:
-                        self._vc_play(tmp, cfg)
+                        self._vc_play(tmp, cfg, alive)
                     finally:
                         self._vc_speaking = False
                         self._vc_speak_end = time.time() + 0.4
@@ -4595,7 +4664,7 @@ def _vc_pipeline(self):
                 return text, voiced
         return None
 
-    rec = self.recognizer
+    rec = sr.Recognizer()               # its own: the short pause must not change Speech-to-Text
     rec.pause_threshold = 0.4           # end of phrase after ~0.4 s silence
     rec.non_speaking_duration = 0.3
     mic_idx = self._resolve_mic_index()
@@ -4837,20 +4906,16 @@ class _ApiBackend:
                 raise api_server.ApiError(404, f"No Vosk model for language '{lang or 'en'}'.")
             from vosk import KaldiRecognizer
             rec = KaldiRecognizer(get_vosk_model(vlang), 16000)
-            if words:
-                rec.SetWords(True)
+            rec.SetWords(True)          # word times make the segments that SRT / VTT need
             pcm = (np.clip(raw, -1, 1) * 32767).astype(np.int16).tobytes()
-            wlist = []
-            for i in range(0, len(pcm), 8000):
-                if rec.AcceptWaveform(pcm[i:i + 8000]) and words:
-                    wlist += json.loads(rec.Result()).get("result", [])
-            fin = json.loads(rec.FinalResult())
-            wlist += fin.get("result", [])
-            text = " ".join(w["word"] for w in wlist) if words and wlist else fin.get("text", "").strip()
-            out = {"text": text, "language": vlang, "segments": []}
+            results = subtitles.vosk_results(
+                rec, (pcm[i:i + 8000] for i in range(0, len(pcm), 8000)))
+            wlist = [{"word": w["word"], "start": float(w["start"]), "end": float(w["end"])}
+                     for r in results for w in r.get("result", [])]
+            out = {"text": " ".join(r["text"] for r in results), "language": vlang,
+                   "segments": subtitles.word_segments(wlist)}
             if words:
-                out["words"] = [{"word": w["word"], "start": float(w["start"]),
-                                 "end": float(w["end"])} for w in wlist]
+                out["words"] = wlist
             return out
         task = "translate" if translate else "transcribe"
         if FASTER_WHISPER_AVAILABLE:

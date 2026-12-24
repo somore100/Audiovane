@@ -26,12 +26,12 @@ Text to speech and speech to text from your own programs, using the voices and m
 | `input` | Text to say (required). | up to the server limit |
 | `model` | Engine: `kokoro`, `vctk`, `xtts`. | first installed |
 | `voice` | Voice. Best: the `key` from `/v1/voices`, e.g. `kokoro:af_heart`. | engine default |
-| `language` | Language code (matters for `xtts`). | `en` |
+| `language` | Language code (matters for `xtts`). A region (`pt-BR`) is ignored. | `en` |
 | `speed` | Speaking speed. | 0.25 to 4, `1` |
 | `pitch` | Semitones, length unchanged. | -12 to 12, `0` |
 | `volume` | Loudness. | 0 to 2, `1` |
 | `depth` | Voice depth (formants), pitch unchanged. Positive is deeper. | -8 to 8, `0` |
-| `response_format` | `wav` (always available), `mp3`, `flac`, `ogg`, `opus` (if supported on this machine). | `wav` |
+| `response_format` | `wav` (always available), `pcm` (16-bit mono at 24000 Hz, no header), `mp3`, `flac`, `ogg`, `opus` (WAV is sent if this machine cannot write them). Anything else gets `400`. | `wav` |
 
 The response body is the audio file.
 
