@@ -3150,7 +3150,7 @@ def _build_models_frame(self):
     self._dl_label = self._label(f, "", fg=FG_DIM, font=("Segoe UI",8))
     self._dl_label.pack(anchor="w", padx=2, pady=(6,0))
     self._dl_bar = ttk.Progressbar(f, style="Loading.Horizontal.TProgressbar",
-                                    mode="indeterminate", length=500)
+                                    mode="determinate", length=500)   # empty while idle
     self._dl_bar.pack(fill="x", padx=2, pady=(2,6))
 
     # Buttons
