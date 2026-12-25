@@ -73,7 +73,7 @@ Shape the result after it is generated:
 
 * **TTS pipeline:** your microphone is transcribed and re-spoken in the voice you choose (Kokoro, VCTK or XTTS), with its own "spoken language" setting or Whisper auto-detect. This regenerates the speech: it is not neural voice conversion and does not keep your own timing or tone. Details: [docs/VOICE-CHANGER.md](docs/VOICE-CHANGER.md)
 * **Live Pitch:** instant pitch shifting with very low delay
-* **Voice presets:** Titan, 1912 radio, robot, chipmunk, telephone, cave and more, in both modes
+* **Voice presets:** Titan, Titanic ship horn, 1912 radio, robot, chipmunk, telephone, cave and more, in both modes
 * **Soundboard:** your own buttons that speak a phrase or play a sound file, with a preset each
 * Optional **virtual microphone** so call and chat apps can hear it (Linux, via PipeWire / PulseAudio)
 * Echo protection while your own speakers are on

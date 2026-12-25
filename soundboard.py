@@ -50,7 +50,7 @@ def default_pads():
     return [
         pad("Hello", "Hello everyone!", "af_heart", voice_presets.NONE),
         pad("Titan", "I have arrived.", "am_adam", "Titan (huge and deep)"),
-        pad("Iceberg", "Iceberg, right ahead!", "bm_george", "Titanic (1912 radio)"),
+        pad("Iceberg", "Iceberg, right ahead!", "bm_george", "Titanic (ship horn)"),
         pad("Robot", "Beep boop. Task failed successfully.", "am_adam", "Robot"),
         pad("Chipmunk", "Wait for me!", "af_heart", "Chipmunk"),
         pad("Megaphone", "Attention please. Snacks are now available.", "am_adam", "Megaphone"),

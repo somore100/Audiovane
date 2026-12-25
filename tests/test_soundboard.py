@@ -34,7 +34,7 @@ class PresetTests(unittest.TestCase):
     def test_block_size_does_not_change_the_sound(self):
         x = voice(0.5)
         for name in voice_presets.PRESET_NAMES:
-            if name.startswith("Titanic"):
+            if name.startswith("Old radio"):
                 continue                                # its crackle is random per block
             a, b = voice_presets.Effect(name, SR), voice_presets.Effect(name, SR)
             one = a.process(x)

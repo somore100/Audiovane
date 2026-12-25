@@ -1,4 +1,4 @@
-"""Ready-made voice characters (numpy only), for live audio and for finished files.
+"""Ready-made voice characters (numpy and scipy), for live audio and for finished files.
 
 A preset is a pitch shift plus a small chain of effects. The pitch is applied by
 whoever owns the pitch control (the live shifter, or audio_fx for files); the
@@ -15,7 +15,8 @@ NONE = "None"
 PRESETS = {
     NONE:                   (0.0, []),
     "Titan (huge and deep)": (-7.0, [("band", 40, 4500), ("echo", 0.055, 0.35, 0.45), ("drive", 2.0)]),
-    "Titanic (1912 radio)":  (0.0, [("wobble", 0.9, 0.0025), ("band", 450, 2600), ("drive", 3.0),
+    "Titanic (ship horn)":   (0.0, [("horn",), ("echo", 0.19, 0.3, 0.18)]),
+    "Old radio (1912)":      (0.0, [("wobble", 0.9, 0.0025), ("band", 450, 2600), ("drive", 3.0),
                                     ("gain", 1.5), ("crackle",)]),
     "Chipmunk":              (8.0, []),
     "Monster":               (-10.0, [("ring", 32, 0.5), ("echo", 0.03, 0.3, 0.3), ("gain", 1.3)]),
@@ -69,6 +70,78 @@ class _Echo:
             out[i:i + d] = seg + self.mix * old
             self.line = np.concatenate([self.line[len(seg):], seg + self.fb * old])
         return out
+
+
+class _ShipHorn:
+    """Your voice played on a ship's horn (a channel vocoder): the horn gives the
+    note and the colour, your voice gives the words and the loudness. Silent when
+    you are."""
+    NOTE_HZ = 89.2
+    # overtones 1, 2, 3 ... in dB, measured from a recording of a ship horn
+    OVERTONES = (-9, -3, -1, 0, -8, -23, -18, -16, -11, -13, -16, -27, -30, -22,
+                 -17, -16, -24, -24, -20, -21, -30, -30, -30, -28, -25, -24, -25)
+    BANDS = 22
+
+    def __init__(self, sr):
+        from scipy.signal import butter, lfilter, sosfilt
+        self._lfilter, self._sosfilt = lfilter, sosfilt
+        self.sr = sr
+
+        size = 8192                                     # one period of the note
+        count = int(min(5500.0, 0.45 * sr) / self.NOTE_HZ)
+        higher = [-31 - 0.4 * i for i in range(count)]
+        levels = (list(self.OVERTONES) + higher)[:count]
+        phases = np.random.default_rng(1912).uniform(0, 2 * np.pi, count)
+        t = 2 * np.pi * np.arange(size + 1) / size
+        self.table = sum(10 ** (db / 20.0) * np.sin((k + 1) * t + phases[k])
+                         for k, db in enumerate(levels))
+        self.phase = np.zeros(2)
+        self.step = np.array([1.0, 1.006]) * self.NOTE_HZ / sr     # two horns, slowly beating
+
+        edges = np.geomspace(80.0, min(7000.0, 0.45 * sr), self.BANDS + 1)
+        self.bands = [butter(2, (lo, hi), "bandpass", fs=sr, output="sos")
+                      for lo, hi in zip(edges, edges[1:])]
+        horn = self._horn(2 * sr)
+        self.horn_rms = np.sqrt(np.mean(horn ** 2))
+        rms = np.array([np.sqrt(np.mean(sosfilt(sos, horn) ** 2)) for sos in self.bands])
+        rel = np.maximum(rms / rms.max(), 0.03)
+        self.weight = rel ** 0.1 / (rel * rms.max())    # near 0 = clearer words, higher = more horn
+        self.phase = np.zeros(2)
+
+        self.voice_zi = [np.zeros((len(sos), 2)) for sos in self.bands]
+        self.horn_zi = [np.zeros((len(sos), 2)) for sos in self.bands]
+        self.env_zi = [np.zeros(1) for _ in self.bands]
+        self.level_zi = np.zeros(1)
+        self.treble = butter(2, min(3500.0, 0.4 * sr), "highpass", fs=sr, output="sos")
+        self.treble_zi = np.zeros((len(self.treble), 2))
+
+    def _horn(self, n):
+        out = 0.0
+        size = len(self.table) - 1
+        for i, share in enumerate((1.0, 0.4)):
+            ph = (self.phase[i] + self.step[i] * np.arange(n)) % 1.0
+            self.phase[i] = (self.phase[i] + self.step[i] * n) % 1.0
+            out = out + share * np.interp(ph * size, np.arange(size + 1), self.table)
+        return out
+
+    def _follow(self, x, seconds, zi):
+        """The loudness of x, smoothed over roughly `seconds`."""
+        a = np.exp(-1.0 / (seconds * self.sr))
+        y, zi = self._lfilter([1.0 - a], [1.0, -a], np.abs(x), zi=zi)
+        return 1.25 * y, zi
+
+    def __call__(self, x):
+        horn = self._horn(len(x))
+        talk = np.zeros(len(x))
+        for i, sos in enumerate(self.bands):
+            voice, self.voice_zi[i] = self._sosfilt(sos, x, zi=self.voice_zi[i])
+            carrier, self.horn_zi[i] = self._sosfilt(sos, horn, zi=self.horn_zi[i])
+            env, self.env_zi[i] = self._follow(voice, 0.015, self.env_zi[i])
+            talk += carrier * env * self.weight[i]
+        level, self.level_zi = self._follow(x, 0.2, self.level_zi)     # the long blast
+        blast = horn * np.maximum(level - 0.006, 0.0) / self.horn_rms
+        treble, self.treble_zi = self._sosfilt(self.treble, x, zi=self.treble_zi)  # s, t, f
+        return 1.0 * talk + 0.3 * blast + 0.8 * treble
 
 
 class _Harp:
@@ -147,7 +220,8 @@ class _Crackle:
 
 
 _STEPS = {"band": _Band, "echo": _Echo, "ring": _Ring, "wobble": _Wobble,
-          "drive": _Drive, "gain": _Gain, "crackle": _Crackle, "harp": _Harp}
+          "drive": _Drive, "gain": _Gain, "crackle": _Crackle, "harp": _Harp,
+          "horn": _ShipHorn}
 
 
 class Effect:
