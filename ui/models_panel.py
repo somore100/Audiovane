@@ -74,10 +74,9 @@ def _path_size(p):
 
 class ModelsPanelMixin:
     def _build_models_frame(self):
-        f = self._lf("Models & Setup", fg_title=CYAN)
-
-        tk.Label(f, text="Download or verify AI models required by the app.",
-                 bg=CARD, fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w", padx=2, pady=(0,6))
+        page = self._page("models", "Models & Setup",
+                          "The voices and speech models the app uses. Download once, then "
+                          "they work without internet.")
 
         # Status rows
         self._model_rows = {}
@@ -89,48 +88,48 @@ class ModelsPanelMixin:
             (key, spec.display_name, spec.approx_size, spec.description)
             for key, spec in TTS_ENGINES.items()
         ]
-        models = [
+        model_rows = [
             ("whisper",  "Whisper STT",           "~150 MB",  "Speech recognition"),
             *tts_engine_rows,
+            ("vosk_models", "Vosk models", "~40MB ea", "Per-language STT models"),
+        ]
+        package_rows = [
             ("tts_pkg",  "Coqui TTS package",     "pip",      "TTS engine"),
             ("whisper_pkg","Whisper package",      "pip",      "STT engine"),
-            ("vosk_models", "Vosk models", "~40MB ea", "Per-language STT models"),
             ("vosk_pkg", "Vosk package",           "pip",      "Lightweight STT"),
         ]
+        models = model_rows + package_rows
 
-        for key, name, size, desc in models:
-            row = tk.Frame(f, bg=CARD); row.pack(fill="x", pady=2, padx=2)
-            tk.Label(row, text=name, bg=CARD, fg=FG,
-                     font=("Segoe UI",9,"bold"), width=22, anchor="w").pack(side="left")
-            tk.Label(row, text=size, bg=CARD, fg=FG_DIM,
-                     font=("Segoe UI",8), width=8).pack(side="left")
-            tk.Label(row, text=desc, bg=CARD, fg=FG_DIM,
-                     font=("Segoe UI",8), width=26, anchor="w").pack(side="left")
-            status = tk.Label(row, text="...", bg=CARD, fg=YELLOW,
-                              font=("Segoe UI",8,"bold"), width=12)
-            status.pack(side="left")
-            btn = tk.Button(row, text="Install", bg=BLUE, fg=BG,
-                            relief="flat", cursor="hand2", padx=8, pady=2,
-                            font=("Segoe UI",8,"bold"), bd=0)
-            self._model_rows[key] = (status, btn)
-            if key == "whisper" or key in TTS_ENGINES:
-                self._model_unins[key] = tk.Button(
-                    row, text="Uninstall", bg=SURFACE, fg=RED, relief="flat",
-                    cursor="hand2", padx=8, pady=2, bd=0,
-                    font=("Segoe UI",8,"bold"),
-                    command=lambda k=key: self._uninstall_model(k))
+        for title, rows in (("Voices and speech models", model_rows), ("Program parts", package_rows)):
+            card = self._card(page, title)
+            for key, name, size, desc in rows:
+                row = tk.Frame(card, bg=CARD); row.pack(fill="x", pady=3)
+                tk.Label(row, text=name, bg=CARD, fg=FG,
+                         font=("Segoe UI",9,"bold"), width=22, anchor="w").pack(side="left")
+                tk.Label(row, text=size, bg=CARD, fg=FG_DIM,
+                         font=("Segoe UI",8), width=8, anchor="w").pack(side="left")
+                tk.Label(row, text=desc, bg=CARD, fg=FG_DIM,
+                         font=("Segoe UI",8), width=27, anchor="w").pack(side="left")
+                status = tk.Label(row, text="...", bg=CARD, fg=YELLOW,
+                                  font=("Segoe UI",8,"bold"), width=12)
+                status.pack(side="left")
+                btn = tk.Button(row, text="Install", bg=BLUE, fg=BG,
+                                relief="flat", cursor="hand2", padx=8, pady=2,
+                                font=("Segoe UI",8,"bold"), bd=0)
+                self._model_rows[key] = (status, btn)
+                if key == "whisper" or key in TTS_ENGINES:
+                    self._model_unins[key] = tk.Button(
+                        row, text="Uninstall", bg=SURFACE, fg=RED, relief="flat",
+                        cursor="hand2", padx=8, pady=2, bd=0,
+                        font=("Segoe UI",8,"bold"),
+                        command=lambda k=key: self._uninstall_model(k))
 
-        # Progress
-        self._dl_label = self._label(f, "", fg=FG_DIM, font=("Segoe UI",8))
-        self._dl_label.pack(anchor="w", padx=2, pady=(6,0))
-        self._dl_bar = ttk.Progressbar(f, style="Loading.Horizontal.TProgressbar",
-                                        mode="determinate", length=500)   # empty while idle
-        self._dl_bar.pack(fill="x", padx=2, pady=(2,6))
-
-        # Buttons
-        br = tk.Frame(f, bg=CARD); br.pack(pady=4)
-        self._btn(br, "Check All",        self._check_models,    color=SURFACE).pack(side="left", padx=4)
-        self._btn(br, "Download Missing", self._download_missing, color=GREEN, fg=BG, bold=True).pack(side="left", padx=4)
+        actions = self._card(page)
+        br = tk.Frame(actions, bg=CARD); br.pack(fill="x")
+        self._btn(br, "Download Missing", self._download_missing, color=GREEN, fg=BG, bold=True, padx=18).pack(side="left", padx=(0,8))
+        self._btn(br, "Check All",        self._check_models,    color=SURFACE).pack(side="left")
+        # Progress (hidden while idle)
+        self._dl_label, self._dl_bar = self._prog_widgets(actions, "Loading")
 
         # Wire individual install buttons
         for key, name, size, desc in models:

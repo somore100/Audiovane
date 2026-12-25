@@ -13,46 +13,42 @@ from theme import BG, BLUE, CARD, FG, FG_DIM, GREEN, ORANGE, RED, YELLOW
 
 class CaptionsTabMixin:
     def _build_captions_frame(self):
-        f = self._lf("Captions / Subtitles", fg_title=ORANGE)
-        self._label(f, "Generate .srt/.vtt captions from an audio or video "
-                        "file (uses Whisper - separate from the live mic "
-                        "STT above).", fg=FG_DIM, font=("Segoe UI",8)
-                    ).pack(anchor="w", padx=2, pady=(0,6))
+        page = self._page("captions", "Captions",
+                          "Make .srt or .vtt subtitles from an audio or video file, with Whisper.")
+        f = self._card(page)
 
-        frow = tk.Frame(f, bg=CARD); frow.pack(fill="x", padx=2, pady=(0,4))
+        frow = self._row(f, "File:")
         self._btn(frow, "Choose File...", self._captions_choose_file,
-                   color=BLUE, fg=BG).pack(side="left")
+                   color=BLUE, fg=BG, pady=3).pack(side="left")
         self.captions_file_var = tk.StringVar(value="No file selected")
         tk.Label(frow, textvariable=self.captions_file_var, bg=CARD, fg=FG,
                  font=("Segoe UI",9), anchor="w"
                  ).pack(side="left", padx=8, fill="x", expand=True)
 
-        opts = tk.Frame(f, bg=CARD); opts.pack(fill="x", padx=2, pady=(0,4))
-        self._label(opts, "Spoken language:").pack(side="left")
+        opts = self._row(f, "Spoken language:")
         self.captions_lang_var = tk.StringVar(value=LANG_DISPLAY[0])
         self._searchable_combo(opts, self.captions_lang_var, LANG_DISPLAY,
-                               width=16, side="left", padx=(4,14))
+                               width=16, side="left", padx=(0,14))
         self._label(opts, "Format:").pack(side="left")
         self.captions_format_var = tk.StringVar(value="SRT")
         ttk.Combobox(opts, textvariable=self.captions_format_var,
                      values=["SRT", "VTT"], state="readonly",
-                     width=6, font=("Segoe UI",9)).pack(side="left", padx=4)
+                     width=6, font=("Segoe UI",9)).pack(side="left", padx=6)
 
-        st = tk.Frame(f, bg=CARD); st.pack(fill="x", padx=2, pady=(4,0))
-        self.captions_status = self._label(st, "Choose a file to begin", fg=FG_DIM)
-        self.captions_status.pack(side="left")
-
-        self._btn(f, "Generate Captions", self._captions_generate,
-                   color=GREEN, fg=BG, bold=True).pack(pady=(8,2))
+        go = tk.Frame(f, bg=CARD); go.pack(fill="x", pady=(10,0))
+        self._btn(go, "Generate Captions", self._captions_generate,
+                   color=GREEN, fg=BG, bold=True, padx=18).pack(side="left")
+        self.captions_status = self._label(go, "Choose a file to begin", fg=FG_DIM)
+        self.captions_status.pack(side="left", padx=12)
 
         if not WHISPER_AVAILABLE:
             self._label(f, "Whisper is required for captions and isn't "
                             "installed (pip install openai-whisper).",
-                        fg=RED, font=("Segoe UI",8)).pack(anchor="w", padx=2)
+                        fg=RED, font=("Segoe UI",8)).pack(anchor="w", pady=(6,0))
         elif not subtitles.ffmpeg_path():
             self._label(f, "ffmpeg wasn't found on your system PATH - "
                             "captions need it to read audio/video files.",
-                        fg=YELLOW, font=("Segoe UI",8)).pack(anchor="w", padx=2)
+                        fg=YELLOW, font=("Segoe UI",8)).pack(anchor="w", pady=(6,0))
 
     def _captions_choose_file(self):
         path = filedialog.askopenfilename(

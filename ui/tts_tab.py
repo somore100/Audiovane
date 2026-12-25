@@ -42,171 +42,116 @@ def _duration(seconds):
 
 class TTSTabMixin:
     def _build_tts_frame(self):
-        f = self._lf("Text-to-Speech")
-        ob = tk.Frame(f, bg=CARD); ob.pack(fill="x", padx=2, pady=(0,4))
-        tk.Label(ob, text="OFFLINE", bg=CARD, fg=GREEN,
-                 font=("Segoe UI",8,"bold")).pack(side="left")
-        self._label(ob, "  Both engines run 100% locally",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
+        page = self._page("tts", "Text-to-Speech",
+                          "Type something and hear it. Runs on this computer.")
 
-        eng = tk.Frame(f, bg=CARD); eng.pack(fill="x", padx=2, pady=(0,4))
-        self._label(eng, "Engine:").pack(side="left")
+        # ── what to say, and in which voice ───────────────────────────────
+        f = self._card(page)
+        self.text_entry = self._textarea(f, height=7)
+
+        eng = self._row(f, "Engine:")
         self.tts_engine = tk.StringVar(value="VCTK (English voices)")
         ttk.Combobox(eng, textvariable=self.tts_engine, state="readonly",
-                     width=30, font=("Segoe UI",9),
+                     width=26, font=("Segoe UI",9),
                      values=["VCTK (English voices)", "XTTS-v2 (Multilingual)",
                              "Kokoro (Fast, natural)"]
-                     ).pack(side="left", padx=(4,10))
+                     ).pack(side="left", padx=(0,10))
         self.tts_engine.trace_add("write", lambda *_: self._on_engine_change())
         self._btn(eng, "Find voice by traits...", self._open_voice_finder,
                   color=SURFACE, fg=CYAN, pady=2).pack(side="right")
 
-        self._xtts_lang_frame = tk.Frame(eng, bg=CARD)
-        self._label(self._xtts_lang_frame, "Language:").pack(side="left")
-        self.xtts_lang_var = tk.StringVar(value=XTTS_LANG_DISPLAY[0])
-        self._searchable_combo(self._xtts_lang_frame, self.xtts_lang_var,
-                               XTTS_LANG_DISPLAY, width=16, side="left", padx=4)
+        voices = tk.Frame(f, bg=CARD); voices.pack(fill="x")     # one panel per engine
 
-        self._label(f, "Enter text to speak:").pack(anchor="w", padx=2, pady=(2,2))
-        self.text_entry = self._textarea(f, height=4)
-
-        self._vctk_panel = tk.Frame(f, bg=CARD); self._vctk_panel.pack(fill="x")
-        vrow = tk.Frame(self._vctk_panel, bg=CARD); vrow.pack(fill="x", padx=2, pady=3)
-        self._label(vrow, "Voice:").pack(side="left")
+        self._vctk_panel = tk.Frame(voices, bg=CARD); self._vctk_panel.pack(fill="x")
+        vrow = self._row(self._vctk_panel, "Voice:")
         self.speaker_var = tk.StringVar()
         self.speaker_dropdown = self._searchable_combo(
-            vrow, self.speaker_var, [], width=28, side="left", padx=(4,10))
-        self._label(vrow, "Filter:").pack(side="left")
-        self.gender_filter = tk.StringVar(value="All")
-        for lbl, val in [("All","All"),("Fav","Fav"),("Male","Male"),("Female","Female")]:
-            tk.Radiobutton(vrow, text=lbl, variable=self.gender_filter, value=val,
-                           command=self.refresh_voice_list,
-                           bg=CARD, fg=FG, selectcolor=SURFACE,
-                           activebackground=CARD, activeforeground=FG,
-                           font=("Segoe UI",9)).pack(side="left", padx=3)
-
-        frow = tk.Frame(self._vctk_panel, bg=CARD); frow.pack(fill="x", padx=2, pady=2)
-        self.fav_btn = self._btn(frow, "Add to Favorites",
-                                  self.toggle_favorite, color=SURFACE, fg=YELLOW)
+            vrow, self.speaker_var, [], width=28, side="left", padx=(0,10))
+        self.fav_btn = self._btn(vrow, "Add to Favorites",
+                                  self.toggle_favorite, color=SURFACE, fg=YELLOW, pady=2)
         self.fav_btn.pack(side="left")
+        frow = self._row(self._vctk_panel, "Show:")
+        self.gender_filter = tk.StringVar(value="All")
+        for lbl, val in [("All","All"),("Favorites","Fav"),("Male","Male"),("Female","Female")]:
+            ttk.Radiobutton(frow, text=lbl, variable=self.gender_filter, value=val,
+                            command=self.refresh_voice_list).pack(side="left", padx=(0,10))
         self.fav_status = self._label(frow, ""); self.fav_status.pack(side="left", padx=10)
         self.refresh_voice_list()
         self.speaker_var.trace_add("write", lambda *_: self.update_fav_btn())
 
-        self._xtts_panel = tk.Frame(f, bg=CARD)
-        self._label(self._xtts_panel,
-                    f"XTTS-v2  {len(XTTS_LANG_DISPLAY)} of the app's languages "
-                    "supported (see dropdown above)",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w", padx=4, pady=(4,0))
-        xvrow = tk.Frame(self._xtts_panel, bg=CARD); xvrow.pack(fill="x", padx=4, pady=4)
-        self._label(xvrow, "Voice:").pack(side="left")
+        self._xtts_panel = tk.Frame(voices, bg=CARD)
+        lang = self._row(self._xtts_panel, "Language:")
+        self.xtts_lang_var = tk.StringVar(value=XTTS_LANG_DISPLAY[0])
+        self._searchable_combo(lang, self.xtts_lang_var,
+                               XTTS_LANG_DISPLAY, width=28, side="left")
+        xvrow = self._row(self._xtts_panel, "Voice:")
         xtts_voices = TTS_ENGINES["xtts"].list_voices()
         self.xtts_speaker_var = tk.StringVar(
             value=xtts_voices[0] if xtts_voices else "")
         self._xtts_preset_dropdown = self._searchable_combo(
-            xvrow, self.xtts_speaker_var, xtts_voices, width=22,
-            side="left", padx=(4,10))
+            xvrow, self.xtts_speaker_var, xtts_voices, width=28,
+            side="left", padx=(0,10))
 
         self.xtts_clone_path = None
-        xcrow = tk.Frame(self._xtts_panel, bg=CARD); xcrow.pack(fill="x", padx=4, pady=(0,4))
+        xcrow = self._row(self._xtts_panel, "")
         self._btn(xcrow, "Clone Voice from File...", self._pick_xtts_clone,
-                  color=SURFACE).pack(side="left")
+                  color=SURFACE, pady=2).pack(side="left")
         self._xtts_clone_label = self._label(
             xcrow, "  Using built-in preset voice above", fg=FG_DIM, font=("Segoe UI",8))
         self._xtts_clone_label.pack(side="left", padx=4)
         self._xtts_clone_clear = self._btn(
-            xcrow, "Clear", self._clear_xtts_clone, color=SURFACE, fg=RED)
+            xcrow, "Clear", self._clear_xtts_clone, color=SURFACE, fg=RED, pady=2)
         self._xtts_clone_clear.pack(side="left", padx=4)
         self._xtts_clone_clear.pack_forget()  # only shown once a clone file is set
+        self._label(self._xtts_panel,
+                    f"XTTS-v2 speaks {len(XTTS_LANG_DISPLAY)} of the app's languages.",
+                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w")
 
         # Kokoro panel (voice list comes from the voices file, so it is
         # filled in when the engine is selected - see _on_engine_change)
-        self._kokoro_panel = tk.Frame(f, bg=CARD)
-        self._label(self._kokoro_panel,
-                    "Kokoro  54 voices in 9 languages - the voice decides the language",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w", padx=4, pady=(4,0))
-        kvrow = tk.Frame(self._kokoro_panel, bg=CARD); kvrow.pack(fill="x", padx=4, pady=4)
-        self._label(kvrow, "Voice:").pack(side="left")
+        self._kokoro_panel = tk.Frame(voices, bg=CARD)
+        kvrow = self._row(self._kokoro_panel, "Voice:")
         self._kokoro_map = {}
         self.kokoro_voice_var = tk.StringVar(value="")
         self._kokoro_dropdown = self._searchable_combo(
-            kvrow, self.kokoro_voice_var, [], width=34, side="left", padx=(4,10))
+            kvrow, self.kokoro_voice_var, [], width=34, side="left", padx=(0,10))
         self._kokoro_note = self._label(kvrow, "", fg=YELLOW, font=("Segoe UI",8))
         self._kokoro_note.pack(side="left")
+        self._label(self._kokoro_panel,
+                    "54 voices in 9 languages: the voice decides the language.",
+                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w")
 
-        # Speed slider
-        spd = tk.Frame(f, bg=CARD); spd.pack(fill="x", padx=2, pady=4)
-        self._speed_row = spd          # engine panels are packed before this row
-        self._label(spd, "Speed:").pack(side="left")
+        brow = tk.Frame(f, bg=CARD); brow.pack(fill="x", pady=(10,2))
+        self._btn(brow, "Preview",    self.preview_voice,  color=BLUE,  fg=BG, bold=True, padx=22).pack(side="left", padx=(0,8))
+        self._btn(brow, "Save Audio", self.generate_voice, color=GREEN, fg=BG, bold=True, padx=18).pack(side="left", padx=(0,8))
+        self._btn(brow, "Stop",       self.stop_preview,   color=RED,   fg=BG, bold=True, padx=18).pack(side="left")
+        self.tts_status = self._label(f, "Ready", fg=FG_DIM, justify="left", wraplength=600)
+        self.tts_status.pack(anchor="w", pady=(4,0))
+        self._prog_label, self._progressbar_w = self._prog_widgets(f, "Loading")
+
+        fldr = self._row(f, "Save to:")
+        self.save_path_var = tk.StringVar(
+            value=LAST_FOLDER if LAST_FOLDER and os.path.exists(LAST_FOLDER) else _default_out_folder())
+        self._entry(fldr, self.save_path_var, 40).pack(side="left", padx=(0,6))
+        self._btn(fldr, "Browse", self.browse_folder, pady=2).pack(side="left")
+        self._btn(fldr, "Open folder", lambda: self._open_folder_ui(self.save_path_var.get()),
+                  color=SURFACE, padx=8, pady=2).pack(side="left", padx=(4, 0))
+
+        # ── how it sounds ─────────────────────────────────────────────────
         self.tts_speed = tk.DoubleVar(value=1.0)
-        speed_slider = ttk.Scale(spd, from_=0.5, to=2.0, orient="horizontal",
-                                  variable=self.tts_speed, length=200)
-        speed_slider.pack(side="left", padx=6)
-        self._value_entry(spd, self.tts_speed, 0.5, 2.0, 100.0, "{:.0f}", "%")
-        self._btn(spd, "Reset", lambda: self.tts_speed.set(1.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-
-        # Pitch slider (post-process, works with every engine)
-        pch = tk.Frame(f, bg=CARD); pch.pack(fill="x", padx=2, pady=4)
-        self._label(pch, "Pitch:").pack(side="left")
-        self.tts_pitch = tk.DoubleVar(value=0.0)
-        pitch_slider = ttk.Scale(pch, from_=-12.0, to=12.0, orient="horizontal",
-                                 variable=self.tts_pitch, length=200)
-        pitch_slider.pack(side="left", padx=6)
-        self._value_entry(pch, self.tts_pitch, -12.0, 12.0, 1.0, "{:+.1f}", " st")
-        self._btn(pch, "Reset", lambda: self.tts_pitch.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-
-        # Volume slider (post-process gain, 0-200 %)
-        vol = tk.Frame(f, bg=CARD); vol.pack(fill="x", padx=2, pady=4)
-        self._label(vol, "Volume:").pack(side="left")
-        self.tts_volume = tk.DoubleVar(value=1.0)
-        vol_slider = ttk.Scale(vol, from_=0.0, to=2.0, orient="horizontal",
-                               variable=self.tts_volume, length=200)
-        vol_slider.pack(side="left", padx=6)
-        self._value_entry(vol, self.tts_volume, 0.0, 2.0, 100.0, "{:.0f}", "%")
-        self._btn(vol, "Reset", lambda: self.tts_volume.set(1.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
+        self.tts_pitch = tk.DoubleVar(value=0.0)      # post-process, works with every engine
+        self.tts_volume = tk.DoubleVar(value=1.0)     # post-process gain, 0-200 %
         # Depth: moves the voice's formants (body / throat size) WITHOUT
         # changing the pitch. + = deeper, bigger body; - = lighter, smaller.
-        dep = tk.Frame(f, bg=CARD); dep.pack(fill="x", padx=2, pady=4)
-        self._label(dep, "Depth:").pack(side="left")
         self.tts_depth = tk.DoubleVar(value=0.0)
-        ttk.Scale(dep, from_=-8.0, to=8.0, orient="horizontal",
-                  variable=self.tts_depth, length=200).pack(side="left", padx=6)
-        self._value_entry(dep, self.tts_depth, -8.0, 8.0, 1.0, "{:+.1f}", "")
-        self._btn(dep, "Reset", lambda: self.tts_depth.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-        self._label(dep, "+ deeper / - lighter, pitch unchanged",
-                    fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left", padx=4)
-        bas = tk.Frame(f, bg=CARD); bas.pack(fill="x", padx=2, pady=4)
-        self._label(bas, "Bass:").pack(side="left")
         self.tts_bass = tk.DoubleVar(value=0.0)
-        ttk.Scale(bas, from_=-12.0, to=12.0, orient="horizontal",
-                  variable=self.tts_bass, length=200).pack(side="left", padx=6)
-        self._value_entry(bas, self.tts_bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB")
-        self._btn(bas, "Reset", lambda: self.tts_bass.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-        self._fx_track(self.tts_bass, "bass")
-        ec = tk.Frame(f, bg=CARD); ec.pack(fill="x", padx=2, pady=4)
-        self._label(ec, "Echo:").pack(side="left")
         self.tts_echo = tk.DoubleVar(value=0.0)
-        ttk.Scale(ec, from_=0.0, to=1.0, orient="horizontal",
-                  variable=self.tts_echo, length=130).pack(side="left", padx=6)
-        self._value_entry(ec, self.tts_echo, 0.0, 1.0, 100.0, "{:.0f}", "%")
-        self._label(ec, "  Gap:").pack(side="left")
         self.tts_echo_ms = tk.DoubleVar(value=250.0)
-        ttk.Scale(ec, from_=40.0, to=600.0, orient="horizontal",
-                  variable=self.tts_echo_ms, length=130).pack(side="left", padx=6)
-        self._value_entry(ec, self.tts_echo_ms, 40.0, 600.0, 1.0, "{:.0f}", " ms")
-        self._btn(ec, "Reset", lambda: self.tts_echo.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-        self._fx_track(self.tts_echo, "echo")
-        self._fx_track(self.tts_echo_ms, "echo_ms")
-        self._fx_track(self.tts_speed, "speed")
-        self._fx_track(self.tts_pitch, "pitch")
-        self._fx_track(self.tts_volume, "volume")
-        self._fx_track(self.tts_depth, "depth")
+        for var, key in ((self.tts_speed, "speed"), (self.tts_pitch, "pitch"),
+                         (self.tts_volume, "volume"), (self.tts_depth, "depth"),
+                         (self.tts_bass, "bass"), (self.tts_echo, "echo"),
+                         (self.tts_echo_ms, "echo_ms")):
+            self._fx_track(var, key)
 
         # Speed / pitch / volume curves (CapCut-style editor)
         self._curves = {"on": False, "smooth": True,
@@ -217,61 +162,54 @@ class TTSTabMixin:
         self.tts_curves_on.trace_add(
             "write", lambda *_: self._curves.__setitem__(
                 "on", bool(self.tts_curves_on.get())))
-        cvr = tk.Frame(f, bg=CARD); cvr.pack(fill="x", padx=2, pady=4)
-        self._label(cvr, "Mode:").pack(side="left")
+        # Extra speed / pitch for just the text selected in the box above
+        self.tts_sel_on = tk.BooleanVar(value=False)
+        self.tts_sel_speed = tk.DoubleVar(value=1.0)
+        self.tts_sel_pitch = tk.DoubleVar(value=0.0)
+
+        a = self._card(page, "Sound")
+        speed_slider = self._slider_row(a, "Speed:", self.tts_speed, 0.5, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
+        pitch_slider = self._slider_row(a, "Pitch:", self.tts_pitch, -12.0, 12.0, 1.0, "{:+.1f}", "st", reset=0.0)
+        vol_slider = self._slider_row(a, "Volume:", self.tts_volume, 0.0, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
+        note, show_curve_note = self._optional(a)
+        self._label(note, "Curves are on, so Speed, Pitch and Volume are not used.",
+                    fg=YELLOW, font=("Segoe UI",8)).pack(anchor="w")
+
+        more = self._more(a, "tts_more", "More effects", [
+            (self.tts_depth, 0.0), (self.tts_bass, 0.0), (self.tts_echo, 0.0),
+            (self.tts_curves_on, False), (self.tts_sel_on, False)])
+        self._slider_row(more, "Depth:", self.tts_depth, -8.0, 8.0, 1.0, "{:+.1f}", "", reset=0.0)
+        self._slider_row(more, "Bass:", self.tts_bass, -12.0, 12.0, 1.0, "{:+.0f}", "dB", reset=0.0)
+        self._slider_row(more, "Echo:", self.tts_echo, 0.0, 1.0, 100.0, "{:.0f}", "%", reset=0.0)
+        self._slider_row(more, "Echo gap:", self.tts_echo_ms, 40.0, 600.0, 1.0, "{:.0f}", "ms", reset=250.0)
+        self._label(more, "Depth: + sounds bigger and deeper, - smaller and lighter. The pitch stays.",
+                    fg=FG_DIM, font=("Segoe UI", 8)).pack(anchor="w", pady=(0,6))
+
+        cvr = self._row(more, "Control with:")
         ttk.Radiobutton(cvr, text="Sliders", variable=self.tts_curves_on,
-                        value=False).pack(side="left", padx=(6, 2))
-        ttk.Radiobutton(cvr, text="Curves", variable=self.tts_curves_on,
-                        value=True).pack(side="left", padx=(2, 8))
+                        value=False).pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(cvr, text="Curves over time", variable=self.tts_curves_on,
+                        value=True).pack(side="left", padx=(0, 10))
         self._btn(cvr, "Edit curves...", self._open_curve_editor,
-                  color=SURFACE, padx=8).pack(side="left", padx=4)
+                  color=SURFACE, padx=8, pady=2).pack(side="left")
+
+        sel = self._row(more, "Selected words:")
+        ttk.Checkbutton(sel, text="Give the words selected in the box their own speed and pitch",
+                        variable=self.tts_sel_on).pack(side="left")
+        sel_rows, show_sel = self._optional(more)
+        self._slider_row(sel_rows, "   their speed:", self.tts_sel_speed, 0.5, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
+        self._slider_row(sel_rows, "   their pitch:", self.tts_sel_pitch, -12.0, 12.0, 1.0, "{:+.1f}", "st", reset=0.0)
+        self.tts_sel_on.trace_add("write", lambda *_: show_sel(self.tts_sel_on.get()))
+        show_sel(False)
 
         def _sync_fx_mode(*_):
             # sliders and curves are either/or: grey the sliders out in Curves mode
             st = ["disabled"] if self.tts_curves_on.get() else ["!disabled"]
             for w in (speed_slider, pitch_slider, vol_slider):
                 w.state(st)
+            show_curve_note(self.tts_curves_on.get())
         self.tts_curves_on.trace_add("write", _sync_fx_mode)
         _sync_fx_mode()
-
-        # Extra speed / pitch for just the text selected in the box above
-        sel = tk.Frame(f, bg=CARD); sel.pack(fill="x", padx=2, pady=4)
-        self.tts_sel_on = tk.BooleanVar(value=False)
-        ttk.Checkbutton(sel, text="Selected text only:",
-                        variable=self.tts_sel_on).pack(side="left")
-        self.tts_sel_speed = tk.DoubleVar(value=1.0)
-        self._label(sel, "Speed").pack(side="left", padx=(8, 0))
-        ttk.Scale(sel, from_=0.5, to=2.0, orient="horizontal",
-                  variable=self.tts_sel_speed, length=90).pack(side="left", padx=4)
-        self._value_entry(sel, self.tts_sel_speed, 0.5, 2.0, 100.0, "{:.0f}", "%")
-        self.tts_sel_pitch = tk.DoubleVar(value=0.0)
-        self._label(sel, "Pitch").pack(side="left", padx=(8, 0))
-        ttk.Scale(sel, from_=-12.0, to=12.0, orient="horizontal",
-                  variable=self.tts_sel_pitch, length=90).pack(side="left", padx=4)
-        self._value_entry(sel, self.tts_sel_pitch, -12.0, 12.0, 1.0, "{:+.1f}", " st")
-        self._label(f, "Select words in the text box; only they get this extra speed / pitch "
-                       "(Sliders mode).", fg=FG_DIM,
-                    font=("Segoe UI", 8)).pack(anchor="w", padx=4)
-
-        fldr = tk.Frame(f, bg=CARD); fldr.pack(fill="x", padx=2, pady=4)
-        self._label(fldr, "Save to:").pack(side="left")
-        self.save_path_var = tk.StringVar(
-            value=LAST_FOLDER if LAST_FOLDER and os.path.exists(LAST_FOLDER) else _default_out_folder())
-        tk.Entry(fldr, textvariable=self.save_path_var, bg=SURFACE, fg=FG,
-                 insertbackground=BLUE, relief="flat",
-                 font=("Segoe UI",9), width=46).pack(side="left", padx=6)
-        self._btn(fldr, "Browse", self.browse_folder).pack(side="left")
-        self._btn(fldr, "Open folder", lambda: self._open_folder_ui(self.save_path_var.get()),
-                  color=SURFACE, padx=8).pack(side="left", padx=(4, 0))
-
-        brow = tk.Frame(f, bg=CARD); brow.pack(pady=(6,2))
-        self._btn(brow, "Preview",    self.preview_voice,  color=BLUE,  fg=BG, bold=True).pack(side="left", padx=5)
-        self._btn(brow, "Save Audio", self.generate_voice, color=GREEN, fg=BG, bold=True).pack(side="left", padx=5)
-        self._btn(brow, "Stop",       self.stop_preview,   color=RED,   fg=BG, bold=True).pack(side="left", padx=5)
-
-        self._prog_label, self._progressbar_w = self._prog_widgets(f, "Loading")
-        self.tts_status = self._label(f, "Ready", fg=FG_DIM)
-        self.tts_status.pack(pady=(2,6))
 
     def _pick_xtts_clone(self):
         path = filedialog.askopenfilename(
@@ -370,15 +308,13 @@ class TTSTabMixin:
         self._vctk_panel.pack_forget()
         self._xtts_panel.pack_forget()
         self._kokoro_panel.pack_forget()
-        self._xtts_lang_frame.pack_forget()
         if key == "xtts":
-            self._xtts_lang_frame.pack(side="left")
-            self._xtts_panel.pack(fill="x", before=self._speed_row)
+            self._xtts_panel.pack(fill="x")
         elif key == "kokoro":
             self._refresh_kokoro_voices()
-            self._kokoro_panel.pack(fill="x", before=self._speed_row)
+            self._kokoro_panel.pack(fill="x")
         else:
-            self._vctk_panel.pack(fill="x", before=self._speed_row)
+            self._vctk_panel.pack(fill="x")
 
     def refresh_voice_list(self):
         filt = self.gender_filter.get(); entries = []
@@ -411,7 +347,7 @@ class TTSTabMixin:
         name = self.get_selected_real_name()
         self.fav_btn.config(
             text="Remove Favorite" if name in self.favorites else "Add to Favorites",
-            fg=YELLOW if name in self.favorites else FG_DIM)
+            fg=YELLOW if name in self.favorites else FG)
 
     def toggle_favorite(self):
         name = self.get_selected_real_name()

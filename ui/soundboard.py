@@ -25,7 +25,9 @@ _MENU_CLICKS = ["<Button-3>", "<Control-Button-1>"] + (
 
 class SoundboardMixin:
     def _build_soundboard_frame(self):
-        f = self._lf("Soundboard", fg_title=CYAN)
+        page = self._page("soundboard", "Soundboard",
+                          "Buttons that speak a phrase or play your own sound file. "
+                          "Right-click one to change or remove it.")
         self._sb_path = os.path.join(os.path.dirname(_prefs_path()), "soundboard.json")
         self._sb_pads = soundboard.load(self._sb_path)
         self._sb_cache = None              # made on first use
@@ -34,32 +36,34 @@ class SoundboardMixin:
         self._sb_lock = threading.Lock()   # one sound is made at a time
         self._sb_watching = False
 
-        self._label(f, "Click to play. Right-click a button to change or remove it.",
-                    fg=FG_DIM, font=("Segoe UI", 8)).pack(anchor="w", padx=4)
-        self._sb_grid = tk.Frame(f, bg=CARD); self._sb_grid.pack(fill="x", padx=2, pady=4)
+        f = self._card(page)
+        self._sb_grid = tk.Frame(f, bg=CARD); self._sb_grid.pack(fill="x")
         for c in range(_COLUMNS):
             self._sb_grid.columnconfigure(c, weight=1, uniform="pads")
+        br = tk.Frame(f, bg=CARD); br.pack(fill="x", pady=(10,0))
+        self._btn(br, "Add button", lambda: self._sb_edit(None),
+                  color=SURFACE).pack(side="left", padx=(0,8))
+        self._btn(br, "Stop all", self._sb_stop, color=RED, fg=BG,
+                  bold=True).pack(side="left")
+        self._sb_status = self._label(br, "Ready", fg=FG_DIM, justify="left", wraplength=360)
+        self._sb_status.pack(side="left", padx=14)
 
         saved = _prefs_load().get("sb_outputs")
         saved = saved if isinstance(saved, dict) else {}
-        row = tk.Frame(f, bg=CARD); row.pack(fill="x", padx=2, pady=3)
+        o = self._card(page, "Where the sounds go")
         self.sb_vmic = tk.BooleanVar(value=bool(saved.get("vmic", True)) and _vmic_available())
-        vm = ttk.Checkbutton(row, text="Send to virtual microphone", variable=self.sb_vmic,
-                             command=self._sb_save_outputs)
-        vm.pack(side="left", padx=(0, 12))
+        vm = ttk.Checkbutton(o, text="Virtual microphone, so people in a call hear them",
+                             variable=self.sb_vmic, command=self._sb_save_outputs)
+        vm.pack(anchor="w")
         if not _vmic_available():
             vm.state(["disabled"])
         self.sb_speakers = tk.BooleanVar(value=bool(saved.get("speakers", True)))
-        ttk.Checkbutton(row, text="Play on my speakers", variable=self.sb_speakers,
-                        command=self._sb_save_outputs).pack(side="left")
-
-        br = tk.Frame(f, bg=CARD); br.pack(pady=4)
-        self._btn(br, "Add button", lambda: self._sb_edit(None),
-                  color=SURFACE).pack(side="left", padx=5)
-        self._btn(br, "Stop all", self._sb_stop, color=RED, fg=BG,
-                  bold=True).pack(side="left", padx=5)
-        self._sb_status = self._label(f, "Ready", fg=FG_DIM)
-        self._sb_status.pack(anchor="w", padx=4, pady=2)
+        ttk.Checkbutton(o, text="My speakers or headphones", variable=self.sb_speakers,
+                        command=self._sb_save_outputs).pack(anchor="w")
+        self._label(o, "To talk and play sounds in the same call, run the Voice Changer in "
+                       "Pitch only mode and choose Audiovane_Mic in the call app.",
+                    fg=FG_DIM, font=("Segoe UI",8), justify="left",
+                    wraplength=580).pack(anchor="w", pady=(6,0))
         self._sb_draw()
 
     def _sb_save_outputs(self):
@@ -102,7 +106,7 @@ class SoundboardMixin:
         except Exception as e:
             messagebox.showerror("Soundboard", f"Could not save the soundboard: {e}")
         self._sb_draw()
-        self._scroller.bind_all_mousewheel(self._sb_grid)     # the new buttons scroll too
+        self._bind_wheel(self._sb_grid)         # the new buttons scroll too
 
     def _sb_move(self, index, step):
         p = self._sb_pads
@@ -257,7 +261,7 @@ class SoundboardMixin:
             e.pack(side="left", padx=6)
             return e
 
-        r = row(); self._label(r, "Name:").pack(side="left")
+        r = row(); self._label(r, "Name:", width=11, anchor="w").pack(side="left")
         name = tk.StringVar(value=pad["name"]); entry(r, name)
 
         kind = tk.StringVar(value=pad["type"])
@@ -273,13 +277,13 @@ class SoundboardMixin:
 
         speech = tk.Frame(source, bg=CARD)
         r = tk.Frame(speech, bg=CARD); r.pack(fill="x", padx=10, pady=3)
-        self._label(r, "Says:").pack(side="left", anchor="n")
+        self._label(r, "Says:", width=11, anchor="w").pack(side="left", anchor="n")
         text = tk.Text(r, width=46, height=3, wrap="word", bg=SURFACE, fg=FG,
                        insertbackground=FG, relief="flat", font=("Segoe UI", 9))
         text.pack(side="left", padx=6)
         text.insert("1.0", pad["text"])
         r = tk.Frame(speech, bg=CARD); r.pack(fill="x", padx=10, pady=3)
-        self._label(r, "Engine:").pack(side="left")
+        self._label(r, "Engine:", width=11, anchor="w").pack(side="left")
         labels = {v: k for k, v in soundboard.ENGINES.items()}
         engine = tk.StringVar(value=labels.get(pad["engine"], "Kokoro"))
         eng_box = ttk.Combobox(r, textvariable=engine, state="readonly", width=10,
@@ -303,7 +307,7 @@ class SoundboardMixin:
 
         file_row = tk.Frame(source, bg=CARD)
         r = tk.Frame(file_row, bg=CARD); r.pack(fill="x", padx=10, pady=3)
-        self._label(r, "File:").pack(side="left")
+        self._label(r, "File:", width=11, anchor="w").pack(side="left")
         path = tk.StringVar(value=pad["path"]); entry(r, path, width=40)
 
         def browse():
@@ -323,7 +327,7 @@ class SoundboardMixin:
 
         show_kind()
 
-        r = row(); self._label(r, "Voice preset:").pack(side="left")
+        r = row(); self._label(r, "Voice preset:", width=11, anchor="w").pack(side="left")
         preset = tk.StringVar(value=pad["preset"])
         preset_box = ttk.Combobox(r, textvariable=preset, state="readonly", width=24,
                                   values=voice_presets.PRESET_NAMES)
@@ -340,7 +344,7 @@ class SoundboardMixin:
                 ("Bass:", bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB"),
                 ("Echo:", echo, 0.0, 1.0, 100.0, "{:.0f}", "%"),
                 ("Echo gap:", echo_ms, 40.0, 600.0, 1.0, "{:.0f}", " ms")):
-            r = row(); self._label(r, label).pack(side="left")
+            r = row(); self._label(r, label, width=11, anchor="w").pack(side="left")
             ttk.Scale(r, from_=lo, to=hi, orient="horizontal", variable=var,
                       length=200).pack(side="left", padx=6)
             self._value_entry(r, var, lo, hi, scale, fmt, unit)

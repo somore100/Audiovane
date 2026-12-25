@@ -48,145 +48,106 @@ def _voiced_seconds(pcm16k, threshold):
 
 class VoiceChangerMixin:
     def _build_voice_changer_frame(self):
-        f = self._lf("Voice Changer", fg_title=ORANGE)
+        page = self._page("vc", "Voice Changer",
+                          "Change your voice while you talk. Runs on this computer.")
 
-        # Info label
-        info = tk.Frame(f, bg=CARD); info.pack(fill="x", padx=2, pady=(0,6))
-        tk.Label(info, text="OPTIONAL", bg=CARD, fg=YELLOW,
-                 font=("Segoe UI",8,"bold")).pack(side="left")
-        self._label(info, "  Real-time voice conversion using TTS pipeline",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
+        # ── start and stop ────────────────────────────────────────────────
+        top = self._card(page)
+        br = tk.Frame(top, bg=CARD); br.pack(fill="x")
+        self._vc_start_btn = self._btn(br, "Start Voice Changer",
+                                        self._vc_start, color=GREEN, fg=BG, bold=True, padx=20, pady=7)
+        self._vc_start_btn.pack(side="left", padx=(0,8))
+        self._btn(br, "Stop", self._vc_stop, color=RED, fg=BG, bold=True, padx=20,
+                  pady=7).pack(side="left")
+        self._vc_status = self._label(br, "Stopped", fg=FG_DIM, justify="left", wraplength=360)
+        self._vc_status.pack(side="left", padx=14)
+        self._vc_running = False
 
-        # Voice preset: sets the pitch below and adds its effects (both modes)
-        ps = tk.Frame(f, bg=CARD); ps.pack(fill="x", padx=2, pady=3)
-        self._label(ps, "Voice preset:").pack(side="left")
-        saved = _prefs_load().get("vc_preset")
-        self._vc_preset = saved if saved in voice_presets.PRESETS else voice_presets.NONE
+        saved = _prefs_load()
+        modes = ["Pitch only", "TTS pipeline (STT→TTS)"]
+        self.vc_mode = tk.StringVar(value=saved.get("vc_mode") if saved.get("vc_mode") in modes else modes[1])
+        self._vc_preset = saved.get("vc_preset") if saved.get("vc_preset") in voice_presets.PRESETS else voice_presets.NONE
         self.vc_preset_var = tk.StringVar(value=self._vc_preset)
+        self.vc_pitch = tk.DoubleVar(value=0.0)
+        self.vc_speed = tk.DoubleVar(value=1.0)
+        self.vc_depth = tk.DoubleVar(value=0.0)
+        self.vc_bass = tk.DoubleVar(value=0.0)
+        self.vc_echo = tk.DoubleVar(value=0.0)
+        self.vc_echo_ms = tk.DoubleVar(value=250.0)
+        for var, key in ((self.vc_speed, "vc_speed"), (self.vc_pitch, "vc_pitch"),
+                         (self.vc_depth, "vc_depth"), (self.vc_bass, "vc_bass"),
+                         (self.vc_echo, "vc_echo"), (self.vc_echo_ms, "vc_echo_ms")):
+            self._fx_track(var, key)
+
+        # ── how you sound ─────────────────────────────────────────────────
+        f = self._card(page, "Voice")
+        pl = self._row(f, "Mode:")
+        for value, text in ((modes[0], "Pitch only (your own voice)"),
+                            (modes[1], "Speech-to-speech (said again by a voice)")):
+            ttk.Radiobutton(pl, text=text, value=value, variable=self.vc_mode,
+                            command=self._vc_mode_changed).pack(side="left", padx=(0,14))
+        ps = self._row(f, "Voice preset:")
         preset_box = ttk.Combobox(ps, textvariable=self.vc_preset_var, state="readonly",
                                   values=voice_presets.PRESET_NAMES, width=24,
                                   font=("Segoe UI",9))
-        preset_box.pack(side="left", padx=6)
+        preset_box.pack(side="left")
         preset_box.bind("<<ComboboxSelected>>", self._vc_preset_changed)
+        self._slider_row(f, "Pitch:", self.vc_pitch, -12.0, 12.0, 1.0, "{:+.1f}", "st", reset=0.0)
 
-        # Pitch control
-        pc = tk.Frame(f, bg=CARD); pc.pack(fill="x", padx=2, pady=3)
-        self._label(pc, "Pitch:").pack(side="left")
-        self.vc_pitch = tk.DoubleVar(value=0.0)
-        ttk.Scale(pc, from_=-12.0, to=12.0, orient="horizontal",
-                  variable=self.vc_pitch, length=200).pack(side="left", padx=6)
-        self._value_entry(pc, self.vc_pitch, -12.0, 12.0, 1.0, "{:+.1f}", " st")
-        self._btn(pc, "Reset", lambda: self.vc_pitch.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
+        more = self._more(f, "vc_more", "More effects", [
+            (self.vc_speed, 1.0), (self.vc_depth, 0.0), (self.vc_bass, 0.0), (self.vc_echo, 0.0)])
+        self._slider_row(more, "Bass:", self.vc_bass, -12.0, 12.0, 1.0, "{:+.0f}", "dB", reset=0.0)
+        self._slider_row(more, "Echo:", self.vc_echo, 0.0, 1.0, 100.0, "{:.0f}", "%", reset=0.0)
+        self._slider_row(more, "Echo gap:", self.vc_echo_ms, 40.0, 600.0, 1.0, "{:.0f}", "ms", reset=250.0)
+        pipe_rows, show_pipe_rows = self._optional(more)       # these two need speech-to-speech
+        self._slider_row(pipe_rows, "Speed:", self.vc_speed, 0.5, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
+        self._slider_row(pipe_rows, "Depth:", self.vc_depth, -8.0, 8.0, 1.0, "{:+.1f}", "", reset=0.0)
 
-        # Speed control for voice changer
-        sc = tk.Frame(f, bg=CARD); sc.pack(fill="x", padx=2, pady=3)
-        self._label(sc, "Speed:").pack(side="left")
-        self.vc_speed = tk.DoubleVar(value=1.0)
-        ttk.Scale(sc, from_=0.5, to=2.0, orient="horizontal",
-                  variable=self.vc_speed, length=200).pack(side="left", padx=6)
-        self._value_entry(sc, self.vc_speed, 0.5, 2.0, 100.0, "{:.0f}", "%")
-        dc = tk.Frame(f, bg=CARD); dc.pack(fill="x", padx=2, pady=3)
-        self._label(dc, "Depth:").pack(side="left")
-        self.vc_depth = tk.DoubleVar(value=0.0)
-        ttk.Scale(dc, from_=-8.0, to=8.0, orient="horizontal",
-                  variable=self.vc_depth, length=200).pack(side="left", padx=6)
-        self._value_entry(dc, self.vc_depth, -8.0, 8.0, 1.0, "{:+.1f}", "")
-        self._btn(dc, "Reset", lambda: self.vc_depth.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-        self._label(dc, "+ deeper / - lighter (TTS pipeline mode only)",
-                    fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left", padx=4)
-        bc = tk.Frame(f, bg=CARD); bc.pack(fill="x", padx=2, pady=3)
-        self._label(bc, "Bass:").pack(side="left")
-        self.vc_bass = tk.DoubleVar(value=0.0)
-        ttk.Scale(bc, from_=-12.0, to=12.0, orient="horizontal",
-                  variable=self.vc_bass, length=200).pack(side="left", padx=6)
-        self._value_entry(bc, self.vc_bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB")
-        self._btn(bc, "Reset", lambda: self.vc_bass.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-        self._fx_track(self.vc_bass, "vc_bass")
-        ec = tk.Frame(f, bg=CARD); ec.pack(fill="x", padx=2, pady=3)
-        self._label(ec, "Echo:").pack(side="left")
-        self.vc_echo = tk.DoubleVar(value=0.0)
-        ttk.Scale(ec, from_=0.0, to=1.0, orient="horizontal",
-                  variable=self.vc_echo, length=130).pack(side="left", padx=6)
-        self._value_entry(ec, self.vc_echo, 0.0, 1.0, 100.0, "{:.0f}", "%")
-        self._label(ec, "  Gap:").pack(side="left")
-        self.vc_echo_ms = tk.DoubleVar(value=250.0)
-        ttk.Scale(ec, from_=40.0, to=600.0, orient="horizontal",
-                  variable=self.vc_echo_ms, length=130).pack(side="left", padx=6)
-        self._value_entry(ec, self.vc_echo_ms, 40.0, 600.0, 1.0, "{:.0f}", " ms")
-        self._btn(ec, "Reset", lambda: self.vc_echo.set(0.0),
-                  color=SURFACE, padx=6).pack(side="left", padx=4)
-        self._fx_track(self.vc_echo, "vc_echo")
-        self._fx_track(self.vc_echo_ms, "vc_echo_ms")
-        self._fx_track(self.vc_speed, "vc_speed")
-        self._fx_track(self.vc_pitch, "vc_pitch")
-        self._fx_track(self.vc_depth, "vc_depth")
-
-        # Pipeline mode
-        pl = tk.Frame(f, bg=CARD); pl.pack(fill="x", padx=2, pady=3)
-        self._label(pl, "Mode:").pack(side="left")
-        modes = ["Pitch only", "TTS pipeline (STT→TTS)"]
-        saved = _prefs_load().get("vc_mode")
-        self.vc_mode = tk.StringVar(value=saved if saved in modes else modes[1])
-        mode_box = ttk.Combobox(pl, textvariable=self.vc_mode, state="readonly",
-                                values=modes, width=24, font=("Segoe UI",9))
-        mode_box.pack(side="left", padx=6)
-        mode_box.bind("<<ComboboxSelected>>", self._vc_mode_changed)
-        self._label(pl, "Pitch only = your own voice, shifted. No text-to-speech.",
-                    fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left", padx=4)
-
-        # Model choices
-        r1 = tk.Frame(f, bg=CARD); r1.pack(fill="x", padx=2, pady=3)
-        self._label(r1, "Hear with:").pack(side="left")
+        # ── speech-to-speech choices ──────────────────────────────────────
+        pipe_slot, show_pipe_card = self._optional(page, bg=BG)
+        s = self._card(pipe_slot, "Speech-to-speech")
+        r1 = self._row(s, "Hear with:")
         self.vc_stt_choice = tk.StringVar(value=_VC_SAME_STT)
         ttk.Combobox(r1, textvariable=self.vc_stt_choice, state="readonly",
-                     values=[_VC_SAME_STT, "Whisper", "Vosk"] + ([_VC_FW] if FASTER_WHISPER_AVAILABLE else []), width=26,
-                     font=("Segoe UI",9)).pack(side="left", padx=6)
-
-        r1b = tk.Frame(f, bg=CARD); r1b.pack(fill="x", padx=2, pady=3)
-        self._label(r1b, "Spoken language:").pack(side="left")
+                     values=[_VC_SAME_STT, "Whisper", "Vosk"] + ([_VC_FW] if FASTER_WHISPER_AVAILABLE else []), width=30,
+                     font=("Segoe UI",9)).pack(side="left")
+        r1b = self._row(s, "Spoken language:")
         self.vc_lang_var = tk.StringVar(value=_VC_SAME_LANG)
         self._searchable_combo(r1b, self.vc_lang_var,
                                [_VC_SAME_LANG, _VC_AUTO_LANG] + LANG_DISPLAY,
-                               width=26, side="left", padx=6)
-        self._label(r1b, "what YOU speak (auto-detect = Whisper only, a bit slower)",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
-
-        r2 = tk.Frame(f, bg=CARD); r2.pack(fill="x", padx=2, pady=3)
-        self._label(r2, "Speak with:").pack(side="left")
+                               width=30, side="left")
+        self._label(s, "Spoken language is what you speak. Auto-detect needs Whisper and is a bit slower.",
+                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w")
+        r2 = self._row(s, "Speak with:")
         self.vc_tts_choice = tk.StringVar(value=_VC_SAME_TTS)
         ttk.Combobox(r2, textvariable=self.vc_tts_choice, state="readonly",
                      values=[_VC_SAME_TTS, "VCTK (English voices)",
                              "XTTS-v2 (Multilingual)", "Kokoro (Fast, natural)"],
-                     width=26,
-                     font=("Segoe UI",9)).pack(side="left", padx=6)
-        self._label(r2, "Voice:").pack(side="left")
+                     width=30, font=("Segoe UI",9)).pack(side="left")
+        r3 = self._row(s, "Voice:")
         self.vc_voice_var = tk.StringVar(value="")
         self._vc_voice_map = {}
         self._vc_voice_cb = self._searchable_combo(
-            r2, self.vc_voice_var, [], width=22, side="left", padx=6)
+            r3, self.vc_voice_var, [], width=30, side="left")
         self._vc_voice_cb.config(state="disabled")
         self.vc_tts_choice.trace_add("write", lambda *_: self._vc_refresh_voices())
 
-        # Output routing
-        r3 = tk.Frame(f, bg=CARD); r3.pack(fill="x", padx=2, pady=3)
+        # ── where it goes ─────────────────────────────────────────────────
+        o = self._card(page, "Where your changed voice goes")
         self.vc_vmic = tk.BooleanVar(value=_vmic_available())
-        _vm = ttk.Checkbutton(r3, text="Send to virtual microphone",
+        _vm = ttk.Checkbutton(o, text="Virtual microphone, for calls and chat apps",
                               variable=self.vc_vmic)
-        _vm.pack(side="left", padx=(0,12))
+        _vm.pack(anchor="w")
         if not _vmic_available():
             _vm.state(["disabled"])
         self.vc_playback = tk.BooleanVar(value=True)
-        ttk.Checkbutton(r3, text="Playback (hear it yourself)",
-                        variable=self.vc_playback).pack(side="left")
+        ttk.Checkbutton(o, text="Playback (hear it yourself; use headphones)",
+                        variable=self.vc_playback).pack(anchor="w")
         if _vmic_available():
             _lbl = (_VMIC_LABEL if sys.platform.startswith("linux")
                     else "the virtual cable's input device (CABLE Output / BlackHole)")
-            _hint = ("Call app: choose \"" + _lbl + "\" as the microphone "
-                     "(keep your real mic selected above). Use headphones with "
-                     "Playback on.")
+            _hint = ("In the call app, choose \"" + _lbl + "\" as the microphone. "
+                     "Keep your real microphone selected here.")
         elif sys.platform.startswith("linux"):
             _hint = ("Virtual mic needs 'pactl' and 'paplay' (package "
                      "pulseaudio-utils). Playback only until installed.")
@@ -197,21 +158,15 @@ class VoiceChangerMixin:
         else:
             _hint = ("Virtual microphone is not supported on this system. "
                      "Playback plays on your speakers.")
-        self._label(f, _hint, fg=FG_DIM, font=("Segoe UI",8)).pack(
-            anchor="w", padx=4)
+        self._label(o, _hint, fg=FG_DIM, font=("Segoe UI",8), justify="left",
+                    wraplength=580).pack(anchor="w", pady=(6,0))
 
-        # Status
-        self._vc_status = self._label(f, "Stopped", fg=FG_DIM)
-        self._vc_status.pack(anchor="w", padx=4, pady=2)
-
-        # Buttons
-        br = tk.Frame(f, bg=CARD); br.pack(pady=4)
-        self._vc_start_btn = self._btn(br, "Start Voice Changer",
-                                        self._vc_start, color=GREEN, fg=BG, bold=True)
-        self._vc_start_btn.pack(side="left", padx=5)
-        self._btn(br, "Stop", self._vc_stop, color=RED, fg=BG, bold=True).pack(side="left", padx=5)
-
-        self._vc_running = False
+        def _sync_mode(*_):
+            pipeline = "TTS pipeline" in self.vc_mode.get()
+            show_pipe_card(pipeline)
+            show_pipe_rows(pipeline)
+        self.vc_mode.trace_add("write", _sync_mode)
+        _sync_mode()
 
     def _vc_mode_changed(self, _event=None):
         _prefs_set("vc_mode", self.vc_mode.get())

@@ -20,45 +20,40 @@ from virtual_mic import _ext_env
 
 class ApiPanelMixin:
     def _build_api_frame(self):
-        f = self._lf("Local API (for other programs)", fg_title=CYAN)
-        info = tk.Frame(f, bg=CARD); info.pack(fill="x", padx=2, pady=(0, 6))
-        tk.Label(info, text="OPTIONAL", bg=CARD, fg=YELLOW,
-                 font=("Segoe UI", 8, "bold")).pack(side="left")
-        self._label(info, "  Other apps can use this app's voices and Whisper instead of "
-                          "installing their own (OpenAI-compatible, this computer only).",
-                    fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left")
+        page = self._page("api", "Local API",
+                          "Optional. Other programs on this computer can use this app's voices and "
+                          "Whisper (OpenAI-compatible).")
         import api_server
         pr = _prefs_load()
         if not str(pr.get("api_token", "")).strip() and not pr.get("api_allow_no_key"):
             pr["api_token"] = api_server.ensure_token(_prefs_path())   # a key from the start
-        r1 = tk.Frame(f, bg=CARD); r1.pack(fill="x", padx=2, pady=3)
-        self._label(r1, "Port:").pack(side="left")
+
+        f = self._card(page, "Server")
+        r0 = tk.Frame(f, bg=CARD); r0.pack(fill="x", pady=(0,6))
+        self._api_btn = self._btn(r0, "Start API server", self._api_toggle, color=BLUE, fg=BG, bold=True, padx=16)
+        self._api_btn.pack(side="left", padx=(0,8))
+        self._api_open_btn = self._btn(r0, "Open in browser", self._api_open, color=SURFACE, padx=8)
+        self._api_open_btn.pack(side="left", padx=(0,8))
+        self._api_copy_btn = self._btn(r0, "Copy URL", lambda: self._api_copy(self._api_base(), "URL"),
+                                       color=SURFACE, padx=8)
+        self._api_copy_btn.pack(side="left")
+        r1 = self._row(f, "Port:")
         self.api_port_var = tk.StringVar(value=str(pr.get("api_port", 8765)))
-        tk.Entry(r1, textvariable=self.api_port_var, width=7, bg=SURFACE, fg=FG,
-                 insertbackground=FG, relief="flat").pack(side="left", padx=6)
-        self._label(r1, "API key:").pack(side="left", padx=(10, 0))
+        self._entry(r1, self.api_port_var, 7).pack(side="left")
+        r1k = self._row(f, "API key:")
         self.api_token_var = tk.StringVar(value=str(pr.get("api_token", "")))
-        tk.Entry(r1, textvariable=self.api_token_var, width=22, bg=SURFACE, fg=FG,
-                 insertbackground=FG, relief="flat", show="*").pack(side="left", padx=6)
-        self._btn(r1, "Generate", self._api_genkey, color=SURFACE, padx=8).pack(side="left", padx=2)
-        self._btn(r1, "Copy key", lambda: self._api_copy(self.api_token_var.get().strip(), "API key"),
-                  color=SURFACE, padx=8).pack(side="left", padx=2)
-        r2 = tk.Frame(f, bg=CARD); r2.pack(fill="x", padx=2, pady=3)
-        self._api_btn = self._btn(r2, "Start API server", self._api_toggle, color=BLUE)
-        self._api_btn.pack(side="left")
+        self._entry(r1k, self.api_token_var, 30, show="*").pack(side="left", padx=(0,6))
+        self._btn(r1k, "Generate", self._api_genkey, color=SURFACE, padx=8, pady=2).pack(side="left", padx=(0,4))
+        self._btn(r1k, "Copy key", lambda: self._api_copy(self.api_token_var.get().strip(), "API key"),
+                  color=SURFACE, padx=8, pady=2).pack(side="left")
         self.api_auto_var = tk.BooleanVar(value=bool(pr.get("api_autostart", False)))
         self.api_nokey_var = tk.BooleanVar(value=bool(pr.get("api_allow_no_key", False)))
         self.api_nokey_var.trace_add("write", lambda *_: _prefs_set(
             "api_allow_no_key", bool(self.api_nokey_var.get())))
-        self._api_open_btn = self._btn(r2, "Open in browser", self._api_open, color=SURFACE, padx=8)
-        self._api_open_btn.pack(side="left", padx=4)
-        self._api_copy_btn = self._btn(r2, "Copy URL", lambda: self._api_copy(self._api_base(), "URL"),
-                                       color=SURFACE, padx=8)
-        self._api_copy_btn.pack(side="left", padx=2)
-        ttk.Checkbutton(r2, text="Start when the app opens",
-                        variable=self.api_auto_var).pack(side="left", padx=12)
-        ttk.Checkbutton(r1, text="Allow without a key (not recommended)",
-                        variable=self.api_nokey_var).pack(side="left", padx=10)
+        ttk.Checkbutton(f, text="Start the server when the app opens",
+                        variable=self.api_auto_var).pack(anchor="w", pady=(6,0))
+        ttk.Checkbutton(f, text="Allow without a key (not recommended)",
+                        variable=self.api_nokey_var).pack(anchor="w")
         self.api_token_var.trace_add("write", lambda *_: _prefs_set(
             "api_token", self.api_token_var.get().strip()))
         self.api_port_var.trace_add("write", lambda *_: (
@@ -66,8 +61,12 @@ class ApiPanelMixin:
             if self.api_port_var.get().strip().isdigit() else None))
         self.api_auto_var.trace_add("write", lambda *_: _prefs_set(
             "api_autostart", bool(self.api_auto_var.get())))
-        r3 = tk.Frame(f, bg=CARD); r3.pack(fill="x", padx=2, pady=3)
-        self._label(r3, "When I log in to this computer:").pack(side="left")
+        self._api_status = tk.Label(f, text="Stopped", bg=CARD, fg=FG_DIM,
+                                    font=("Segoe UI", 8), anchor="w", justify="left")
+        self._api_status.pack(fill="x", pady=(6, 0))
+
+        b = self._card(page, "In the background")
+        r3 = self._row(b, "At login:")
         self._login_modes = {"Do nothing": "off",
                              "Open Audiovane": "window",
                              "Run in the background (API only, no window)": "background"}
@@ -76,31 +75,31 @@ class ApiPanelMixin:
             value=next(k for k, v in self._login_modes.items() if v == cur))
         cb = ttk.Combobox(r3, textvariable=self.login_mode_var, state="readonly", width=42,
                           values=list(self._login_modes))
-        cb.pack(side="left", padx=6)
+        cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self._login_mode_apply())
-        r4 = tk.Frame(f, bg=CARD); r4.pack(fill="x", padx=2, pady=3)
-        self._btn(r4, "Run self-test", self._selftest_open, color=BLUE, padx=8).pack(side="left")
+        self._label(b, "Background mode runs the engine and Local API with no window. Open the app "
+                       "any time: the window attaches to it, and closing the window leaves it "
+                       "running (use 'Stop background engine' to end it). It starts at login, not "
+                       "before you sign in.",
+                    fg=FG_DIM, font=("Segoe UI", 8), wraplength=580, justify="left").pack(
+                        anchor="w", pady=(4, 6))
+        r4 = tk.Frame(b, bg=CARD); r4.pack(fill="x")
         self._btn(r4, "Start background engine", self._headless_start, color=SURFACE,
-                  padx=8).pack(side="left", padx=4)
-        self._btn(r4, "Open log", self._open_log, color=SURFACE, padx=8).pack(side="left", padx=2)
-        self._btn(r4, "Copy MCP command", self._mcp_command_copy, color=SURFACE,
-                  padx=8).pack(side="left", padx=2)
-        self._label(f, "Background mode runs the engine and Local API with no window at all. Open "
-                       "the app any time: this window attaches to the running engine, and closing "
-                       "it leaves the engine running (use 'Stop background engine' to end it). "
-                       "It starts at login, not before you sign in.",
-                    fg=FG_DIM, font=("Segoe UI", 8), wraplength=640, justify="left").pack(
-                        anchor="w", padx=2)
-        self._api_status = tk.Label(f, text="Stopped", bg=CARD, fg=FG_DIM,
-                                    font=("Segoe UI", 8), anchor="w", justify="left")
-        self._api_status.pack(fill="x", padx=2, pady=(2, 0))
+                  padx=8).pack(side="left")
+
+        t = self._card(page, "Tools")
+        r5 = tk.Frame(t, bg=CARD); r5.pack(fill="x")
+        self._btn(r5, "Run self-test", self._selftest_open, color=BLUE, fg=BG, padx=12).pack(side="left", padx=(0,8))
+        self._btn(r5, "Open log", self._open_log, color=SURFACE, padx=8).pack(side="left", padx=(0,8))
+        self._btn(r5, "Copy MCP command", self._mcp_command_copy, color=SURFACE,
+                  padx=8).pack(side="left")
+
         self._api = None
         ext = autostart.headless_probe()
         if ext:                       # a background engine (no window) is already serving the API
             self._attach_engine(ext)
         elif self.api_auto_var.get():
             self.root.after(1500, self._api_toggle)
-
 
     def _api_toggle(self, quiet=False):
         """Start / stop the API. quiet=True (background mode: no window to show a

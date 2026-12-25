@@ -76,7 +76,7 @@ except Exception as _e:
 import model_lock
 import downloads
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 import speech_recognition      # noqa: F401  (loaded before torch, like pygame)
 import pygame
 
@@ -139,20 +139,21 @@ import applog
 import autostart
 from api_backend import _ApiBackend
 from prefs import SAVED_FAVORITES, _prefs_load, _prefs_path, _settings_path
-from theme import BG, BORDER, CARD, CYAN, FG, FG_DIM, GREEN, BLUE, ORANGE, PURPLE, RED, SURFACE
+from theme import BG, BORDER, CARD, CYAN, FG, FG_DIM, GREEN, RED, SURFACE
 from ui.api_panel import ApiPanelMixin
 from ui.captions_tab import CaptionsTabMixin
 from ui.effects import EffectsMixin
 from ui.microphone import MicMixin
 from ui.models_panel import ModelsPanelMixin
 from ui.settings import SettingsMixin
+from ui.shell import ShellMixin
 from ui.soundboard import SoundboardMixin
 from ui.stt_tab import STTTabMixin
 from ui.translator_tab import TranslatorTabMixin
 from ui.tts_tab import TTSTabMixin
 from ui.voice_changer import VoiceChangerMixin
 from ui.vosk_panel import VoskPanelMixin
-from ui.widgets import ScrollableFrame, WidgetsMixin
+from ui.widgets import WidgetsMixin
 from virtual_mic import VirtualMicMixin
 
 APP_NAME    = "Audiovane"
@@ -168,14 +169,12 @@ FEEDBACK_ENDPOINT = os.environ.get(
 # ──────────────────────────────────────────────────────────────
 #  MAIN APP  (the panels are mixins, one module each in ui/)
 # ──────────────────────────────────────────────────────────────
-class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixin,
+class AIApp(ShellMixin, WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixin,
             VoskPanelMixin, TTSTabMixin, STTTabMixin, CaptionsTabMixin, TranslatorTabMixin,
             VoiceChangerMixin, SoundboardMixin, VirtualMicMixin, ApiPanelMixin):
     def __init__(self, root):
         self.root = root
         root.title("Audiovane")
-        root.geometry("820x920")
-        root.configure(bg=BG)
         root.resizable(True, True)
         self._mic_allowed = False
         # Tracks whether a model download is actively running in a
@@ -189,24 +188,6 @@ class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixi
         self._dl_spinning = False
         root.protocol("WM_DELETE_WINDOW", self._on_close_request)
 
-        style = ttk.Style(); style.theme_use("clam")
-        style.configure("TCombobox",
-                        fieldbackground=SURFACE, background=SURFACE,
-                        foreground=FG, selectbackground=SURFACE,
-                        selectforeground=FG, arrowcolor=FG)
-        style.map("TCombobox", fieldbackground=[("readonly", SURFACE), ("disabled", CARD), ("!disabled", SURFACE)],
-                  foreground=[("disabled", FG_DIM)])
-        style.configure("TCheckbutton", background=CARD, foreground=FG)
-        style.map("TCheckbutton", background=[("active",CARD)], foreground=[("active",FG)])
-        style.configure("Vertical.TScrollbar",
-                        background=SURFACE, troughcolor=CARD,
-                        bordercolor=CARD, arrowcolor=FG_DIM, relief="flat")
-        for name, col in [("Loading",BLUE),("Trans",ORANGE),("XTTS",PURPLE)]:
-            style.configure(f"{name}.Horizontal.TProgressbar",
-                            troughcolor=SURFACE, background=col,
-                            bordercolor=SURFACE, lightcolor=col,
-                            darkcolor=col, relief="flat")
-
         pygame.mixer.init()
         self.favorites    = set(SAVED_FAVORITES)
         self.preview_temp = None
@@ -214,25 +195,7 @@ class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixi
         self.fav_status   = None
         self.is_listening = False
 
-        self._scroller = ScrollableFrame(root)
-        self._scroller.pack(fill="both", expand=True)
-        self._inner = self._scroller.inner
-
-        self._build_models_frame()
-        self._build_tts_frame()
-        self._build_stt_frame()
-        self._build_captions_frame()
-        self._build_translator_frame()
-        self._build_voice_changer_frame()
-        self._build_soundboard_frame()
-        self._build_api_frame()
-        self._build_footer()
-        try:
-            self._settings_load()
-        except Exception as e:
-            print(f"[AVS] could not restore settings: {e}")
-
-        root.after(150, lambda: self._scroller.bind_all_mousewheel(self._inner))
+        self._build_window()         # sidebar and pages (ui/shell.py)
         root.after(400, self._request_mic_permission)
 
     def _on_close_request(self):
@@ -254,15 +217,6 @@ class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixi
         self._sb_close()
         self._vmic_destroy()
         self.root.destroy()
-
-    def _build_footer(self):
-        f = tk.Frame(self._inner, bg=BG); f.pack(fill="x", padx=10, pady=(4,14))
-        tk.Label(f, text="made by domore100", bg=BG, fg=FG_DIM,
-                 font=("Segoe UI",8)).pack(side="right", padx=(0,2))
-        tk.Label(f, text=f"v{APP_VERSION}  |", bg=BG, fg=BORDER,
-                 font=("Segoe UI",8)).pack(side="right", padx=(0,4))
-        self._btn(f, "Leave Feedback", self.open_feedback, color=SURFACE,
-                  padx=10, pady=3).pack(side="left")
 
     def open_feedback(self):
         import feedback

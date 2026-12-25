@@ -28,42 +28,34 @@ def google_translate(text, src, tgt):
 
 class TranslatorTabMixin:
     def _build_translator_frame(self):
-        f = self._lf("Translator", fg_title=ORANGE)
-        ob = tk.Frame(f, bg=CARD); ob.pack(fill="x", padx=2, pady=(0,6))
-        tk.Label(ob, text="ONLINE", bg=CARD, fg=CYAN,
-                 font=("Segoe UI",8,"bold")).pack(side="left")
-        self._label(ob, "  Requires internet  (Google Translate)",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
+        page = self._page("translator", "Translator",
+                          "Needs the internet: your text is sent to Google Translate.")
+        f = self._card(page)
 
-        lr = tk.Frame(f, bg=CARD); lr.pack(fill="x", padx=2, pady=(0,6))
+        lr = tk.Frame(f, bg=CARD); lr.pack(fill="x", pady=(0,8))
         self._label(lr, "From:").pack(side="left")
         self.tr_from_var = tk.StringVar(value="Auto-Detect")
         self._searchable_combo(lr, self.tr_from_var, LANG_TR_FROM_DISPLAY, width=18,
-                                side="left", padx=4)
-        self._btn(lr, "Swap", self._tr_swap, color=SURFACE, padx=8).pack(side="left", padx=6)
+                                side="left", padx=6)
+        self._btn(lr, "Swap", self._tr_swap, color=SURFACE, padx=8, pady=2).pack(side="left", padx=6)
         self._label(lr, "To:").pack(side="left")
         self.tr_to_var = tk.StringVar(value="English")
         self._searchable_combo(lr, self.tr_to_var, LANG_TR_DISPLAY, width=18,
-                                side="left", padx=4)
+                                side="left", padx=6)
 
-        sh = tk.Frame(f, bg=CARD); sh.pack(fill="x", padx=2)
-        self._label(sh, "Source text:").pack(side="left")
-        self._btn(sh, "Paste from STT", self._tr_paste_stt,
-                  color=SURFACE, padx=8).pack(side="right")
-        self.tr_input = self._textarea(f, height=5)
-
-        tb = tk.Frame(f, bg=CARD); tb.pack(pady=(2,4))
-        self._btn(tb, "Translate", self._do_translate, color=ORANGE, fg=BG, bold=True).pack(side="left", padx=5)
-        self._btn(tb, "Clear All", self._tr_clear,     color=SURFACE).pack(side="left", padx=5)
-
+        self.tr_input = self._textarea(f, height=6)
+        tb = tk.Frame(f, bg=CARD); tb.pack(fill="x", pady=(2,4))
+        self._btn(tb, "Translate", self._do_translate, color=ORANGE, fg=BG, bold=True, padx=22).pack(side="left", padx=(0,8))
+        self._btn(tb, "Paste from STT", self._tr_paste_stt, color=SURFACE).pack(side="left", padx=(0,8))
+        self._btn(tb, "Clear All", self._tr_clear,     color=SURFACE).pack(side="left")
         self._tr_prog_label, self._tr_progressbar_w = self._prog_widgets(f, "Trans")
 
-        rh = tk.Frame(f, bg=CARD); rh.pack(fill="x", padx=2)
+        rh = tk.Frame(f, bg=CARD); rh.pack(fill="x", pady=(10,2))
         self._label(rh, "Translation:").pack(side="left")
-        self._btn(rh, "Copy result", self._tr_copy_result, color=BLUE, fg=BG).pack(side="right")
-        self.tr_output = self._textarea(f, height=5)
+        self._btn(rh, "Copy result", self._tr_copy_result, color=BLUE, fg=BG, pady=2).pack(side="right")
+        self.tr_output = self._textarea(f, height=6)
         self.tr_output.config(state="disabled")
-        self.tr_status = self._label(f, "", fg=FG_DIM); self.tr_status.pack(pady=(0,4))
+        self.tr_status = self._label(f, "", fg=FG_DIM); self.tr_status.pack(anchor="w")
 
     def _tr_swap(self):
         a, b = self.tr_from_var.get(), self.tr_to_var.get()

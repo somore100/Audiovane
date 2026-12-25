@@ -80,7 +80,8 @@ Shape the result after it is generated:
 
 ### 🧰 Quality of life
 
-* **Models & Setup** panel: download, verify and uninstall models from inside the app
+* One page per tool, picked from a sidebar
+* **Models & Setup** page: download, verify and uninstall models from inside the app
 * **Search-as-you-type** drop-downs for every long list (languages, voices, microphones)
 * Your choices are **remembered between launches**
 * Dark theme

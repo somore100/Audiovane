@@ -3,46 +3,79 @@ the type-to-search drop-down and the number box next to a slider."""
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from prefs import _open_folder
+from prefs import _open_folder, _prefs_load, _prefs_set
 from theme import BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, PURPLE, SURFACE
 
 
 class ScrollableFrame(tk.Frame):
+    """A page that scrolls, with a scrollbar only while there is something to scroll."""
     def __init__(self, parent, **kw):
-        super().__init__(parent, **kw)
+        super().__init__(parent, bg=BG, **kw)
+        gutter = tk.Frame(self, bg=BG, width=10)   # reserved, so the page does not jump
+        gutter.pack(side="right", fill="y")
+        gutter.pack_propagate(False)
         self._canvas = tk.Canvas(self, bg=BG, highlightthickness=0)
-        self._vsb    = ttk.Scrollbar(self, orient="vertical", command=self._canvas.yview)
-        self._canvas.configure(yscrollcommand=self._vsb.set)
-        self._vsb.pack(side="right", fill="y")
+        self._vsb    = ttk.Scrollbar(gutter, orient="vertical", command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._scrolled)
         self._canvas.pack(side="left", fill="both", expand=True)
         self.inner = tk.Frame(self._canvas, bg=BG)
         self._win  = self._canvas.create_window((0,0), window=self.inner, anchor="nw")
-        self.inner.bind("<Configure>", lambda _: self._canvas.configure(
-            scrollregion=self._canvas.bbox("all")))
-        self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfig(
-            self._win, width=e.width))
+        self.inner.bind("<Configure>", lambda _: self._resized())
+        self._canvas.bind("<Configure>", lambda e: (self._canvas.itemconfig(
+            self._win, width=e.width), self._resized()))
         for s in ("<MouseWheel>","<Button-4>","<Button-5>"):
             self._canvas.bind(s, self._scroll)
 
+    def _fits(self):
+        return self.inner.winfo_reqheight() <= self._canvas.winfo_height()
+
+    def _resized(self):
+        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+        if self._fits():
+            self._canvas.yview_moveto(0)
+
+    def _scrolled(self, first, last):
+        if float(first) <= 0.0 and float(last) >= 1.0:
+            self._vsb.pack_forget()
+        else:
+            self._vsb.pack(fill="y", expand=True)
+        self._vsb.set(first, last)
+
     def _scroll(self, e):
+        if self._fits():
+            return
         if   e.num==4: self._canvas.yview_scroll(-1, "units")
         elif e.num==5: self._canvas.yview_scroll( 1, "units")
         else:          self._canvas.yview_scroll(int(-1*(e.delta/120)), "units")
 
+    def _scroll_only(self, e):
+        self._scroll(e)
+        return "break"
+
     def bind_all_mousewheel(self, w):
+        # over a drop-down the wheel must scroll the page, not change the choice
+        handler = self._scroll_only if isinstance(w, ttk.Combobox) else self._scroll
         for s in ("<MouseWheel>","<Button-4>","<Button-5>"):
-            w.bind(s, self._scroll, add="+")
+            w.bind(s, handler, add="+")
         for c in w.winfo_children(): self.bind_all_mousewheel(c)
 
 
-class WidgetsMixin:
-    def _lf(self, title, fg_title=PURPLE):
-        f = tk.LabelFrame(self._inner, text=f"  {title}  ",
-                          bg=CARD, fg=fg_title, font=("Segoe UI",10,"bold"),
-                          bd=2, relief="groove", labelanchor="nw", padx=6, pady=6)
-        f.pack(fill="x", padx=10, pady=6)
-        return f
+class _ProgressText(tk.Label):
+    """The text above a progress bar; tells the bar when to show."""
+    on_text = None
 
+    def configure(self, cnf=None, **kw):
+        result = super().configure(cnf, **kw)
+        changes = dict(cnf) if isinstance(cnf, dict) else {}
+        changes.update(kw)
+        if "text" in changes and self.on_text:
+            self.on_text(changes["text"])
+        return result
+
+    config = configure
+
+
+class WidgetsMixin:
     def _label(self, parent, text, fg=FG, font=("Segoe UI",9), **kw):
         try:    bg = parent.cget("bg")
         except: bg = BG
@@ -52,7 +85,8 @@ class WidgetsMixin:
         f = ("Segoe UI",9,"bold") if bold else ("Segoe UI",9)
         b = tk.Button(parent, text=text, command=cmd, bg=color, fg=fg,
                       activebackground=self._lc(color), activeforeground=fg,
-                      relief="flat", cursor="hand2", padx=padx, pady=pady, font=f, bd=0)
+                      relief="flat", cursor="hand2", padx=padx, pady=pady, font=f, bd=0,
+                      highlightthickness=0)
         b.bind("<Enter>", lambda e: b.config(bg=self._lc(color)))
         b.bind("<Leave>", lambda e: b.config(bg=color))
         return b
@@ -62,15 +96,99 @@ class WidgetsMixin:
         r,g,b = int(h[1:3],16), int(h[3:5],16), int(h[5:7],16)
         return f"#{min(255,r+28):02x}{min(255,g+28):02x}{min(255,b+28):02x}"
 
+    def _link(self, parent, text, cmd, font=("Segoe UI",8)):
+        """A quiet text button, for things like Reset."""
+        b = tk.Button(parent, text=text, command=cmd, bg=parent.cget("bg"), fg=FG_DIM,
+                      activebackground=SURFACE, activeforeground=FG, relief="flat", bd=0,
+                      highlightthickness=0, cursor="hand2", padx=6, pady=1, font=font)
+        b.bind("<Enter>", lambda e: b.config(fg=FG))
+        b.bind("<Leave>", lambda e: b.config(fg=FG_DIM))
+        return b
+
+    def _row(self, parent, label=None, pady=3, width=16):
+        """One line of a form. Labels share a width, so the fields line up."""
+        r = tk.Frame(parent, bg=CARD); r.pack(fill="x", pady=pady)
+        if label is not None:
+            tk.Label(r, text=label, bg=CARD, fg=FG, font=("Segoe UI",9), width=width,
+                     anchor="w").pack(side="left")
+        return r
+
+    def _entry(self, parent, var, width, **kw):
+        return tk.Entry(parent, textvariable=var, width=width, bg=SURFACE, fg=FG,
+                        insertbackground=BLUE, relief="flat", font=("Segoe UI",9),
+                        highlightthickness=1, highlightbackground=BORDER, highlightcolor=BLUE, **kw)
+
+    def _slider_row(self, parent, label, var, lo, hi, scale, fmt, unit, reset=None, length=230):
+        """Label, slider, exact value and Reset. Returns the slider."""
+        r = self._row(parent, label, pady=2)
+        slider = ttk.Scale(r, from_=lo, to=hi, orient="horizontal", variable=var, length=length)
+        slider.pack(side="left", padx=(0, 8))
+        self._value_entry(r, var, lo, hi, scale, fmt, unit)
+        if reset is not None:
+            self._link(r, "Reset", lambda: var.set(reset)).pack(side="left", padx=(4, 0))
+        return slider
+
+    def _optional(self, parent, bg=CARD):
+        """A part of a page that comes and goes. Returns (frame to fill, show(bool))."""
+        holder = tk.Frame(parent, bg=bg, height=1); holder.pack(fill="x")
+        body = tk.Frame(holder, bg=bg); body.pack(fill="x")
+
+        def show(flag):
+            if flag:
+                body.pack(fill="x")
+            else:
+                body.pack_forget()
+                holder.configure(height=1)      # an emptied frame would keep its size
+        return body, show
+
+    def _more(self, parent, key, title, watch):
+        """A section that opens on click. `watch` is [(variable, its off value)]: while
+        closed, the heading still says how many of them are in use."""
+        head = self._row(parent, pady=(6, 0))
+        body, show = self._optional(parent)
+        is_open = [bool(_prefs_load().get("open_" + key, False))]
+
+        def draw(*_):
+            used = 0
+            for var, off in watch:
+                try:
+                    used += abs(var.get() - off) > 1e-6
+                except (tk.TclError, ValueError, TypeError):
+                    pass
+            note = f"   ({used} in use)" if used else ""
+            button.config(text=("\u25be  " if is_open[0] else "\u25b8  ") + title + note)
+
+        def toggle():
+            is_open[0] = not is_open[0]
+            _prefs_set("open_" + key, is_open[0])
+            show(is_open[0])
+            draw()
+
+        button = self._link(head, "", toggle, font=("Segoe UI",9))
+        button.pack(side="left")
+        for var, _off in watch:
+            var.trace_add("write", draw)
+        show(is_open[0])
+        draw()
+        return body
+
     def _textarea(self, parent, height=6):
         wrap = tk.Frame(parent, bg=BORDER, padx=1, pady=1)
         wrap.pack(fill="x", padx=2, pady=(0,4))
-        t = tk.Text(wrap, height=height, bg=SURFACE, fg=FG,
-                    insertbackground=BLUE, relief="flat",
-                    font=("Segoe UI",10), wrap="word", padx=6, pady=6)
+        t = tk.Text(wrap, height=height, width=40, bg=SURFACE, fg=FG,
+                    insertbackground=BLUE, relief="flat", highlightthickness=0,
+                    font=("Segoe UI",10), wrap="word", padx=10, pady=8)
         sb = ttk.Scrollbar(wrap, orient="vertical", command=t.yview)
-        t.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
+
+        def scrolled(first, last):
+            # placed, not packed: showing it must not change how the text wraps
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                sb.place_forget()
+            else:
+                sb.place(relx=1.0, rely=0.0, relheight=1.0, anchor="ne")
+            sb.set(first, last)
+
+        t.configure(yscrollcommand=scrolled)
         t.pack(side="left", fill="both", expand=True)
         def _mw(e):
             if   e.num==4: t.yview_scroll(-1,"units")
@@ -81,11 +199,15 @@ class WidgetsMixin:
         return t
 
     def _prog_widgets(self, parent, style="Loading"):
-        pf = tk.Frame(parent, bg=CARD); pf.pack(fill="x", padx=4, pady=(2,2))
-        lbl = self._label(pf, "", fg=FG_DIM, font=("Segoe UI",8)); lbl.pack(anchor="w")
-        bar = ttk.Progressbar(pf, style=f"{style}.Horizontal.TProgressbar",
-                               mode="indeterminate", length=400)
-        bar.pack(fill="x", pady=(2,0))
+        """A line of progress text and a bar. Both are hidden while the text is empty."""
+        body, show = self._optional(parent)
+        lbl = _ProgressText(body, text="", bg=CARD, fg=FG_DIM, font=("Segoe UI",8),
+                            justify="left"); lbl.pack(anchor="w")
+        bar = ttk.Progressbar(body, style=f"{style}.Horizontal.TProgressbar",
+                               mode="indeterminate", length=200)
+        bar.pack(fill="x", pady=(2,6))
+        lbl.on_text = lambda text: show(bool(text))
+        show(False)
         return lbl, bar
 
     def _searchable_combo(self, parent, var, full_values, width, **pack_kw):
@@ -305,7 +427,7 @@ class WidgetsMixin:
                      font=("Segoe UI", 9, "bold"), highlightthickness=1,
                      highlightbackground=BORDER, highlightcolor=CYAN)
         e.pack(side="left", padx=(0, 0))
-        tk.Label(parent, text=unit, bg=CARD, fg=FG_DIM,
+        tk.Label(parent, text=unit.strip(), bg=CARD, fg=FG_DIM, width=3, anchor="w",
                  font=("Segoe UI", 9)).pack(side="left", padx=(2, 0))
 
         def show(*_):
@@ -368,7 +490,7 @@ class WidgetsMixin:
 
         for text, direction, side in (("\u25c0", -1, {"before": e}), ("\u25b6", 1, {"after": e})):
             tk.Button(parent, text=text, command=lambda d=direction: nudge(d),
-                      bg=SURFACE, fg=FG, activebackground=BORDER, activeforeground=CYAN,
+                      bg=CARD, fg=FG_DIM, activebackground=SURFACE, activeforeground=CYAN,
                       relief="flat", bd=0, highlightthickness=0, padx=3, pady=0,
                       font=("Segoe UI", 7), cursor="hand2", takefocus=False,
                       repeatdelay=400, repeatinterval=60).pack(side="left", padx=1, fill="y", **side)

@@ -24,19 +24,11 @@ from theme import BG, BLUE, CARD, CYAN, FG, FG_DIM, GREEN, PURPLE, RED, SURFACE,
 
 class STTTabMixin:
     def _build_stt_frame(self):
-        f = self._lf("Speech-to-Text")
-        brow = tk.Frame(f, bg=CARD); brow.pack(fill="x", padx=2, pady=(0,6))
-        w_col = GREEN if WHISPER_AVAILABLE else FG_DIM
-        v_col = GREEN if VOSK_AVAILABLE   else FG_DIM
-        tk.Label(brow, text="Whisper" if WHISPER_AVAILABLE else "Whisper (not installed)",
-                 bg=CARD, fg=w_col, font=("Segoe UI",8,"bold")).pack(side="left")
-        self._label(brow, "   |   ", fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
-        tk.Label(brow, text="Vosk" if VOSK_AVAILABLE else "Vosk (not installed)",
-                 bg=CARD, fg=v_col, font=("Segoe UI",8,"bold")).pack(side="left")
-        self._label(brow, "   All offline", fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
+        page = self._page("stt", "Speech-to-Text",
+                          "Talk, or pick a file, and get text. Runs on this computer.")
 
-        eng_row = tk.Frame(f, bg=CARD); eng_row.pack(fill="x", padx=2, pady=(0,4))
-        self._label(eng_row, "STT Engine:").pack(side="left")
+        setup = self._card(page)
+        eng_row = self._row(setup, "Engine:")
         available = []
         if WHISPER_AVAILABLE: available.append("Whisper (recommended)")
         if VOSK_AVAILABLE:    available.append("Vosk (lightweight)")
@@ -44,49 +36,47 @@ class STTTabMixin:
         self.stt_engine = tk.StringVar(value=available[0])
         ttk.Combobox(eng_row, textvariable=self.stt_engine, state="readonly",
                      values=available, width=24, font=("Segoe UI",9)
-                     ).pack(side="left", padx=(4,10))
+                     ).pack(side="left", padx=(0,14))
         self._label(eng_row, "Spoken language:").pack(side="left")
         self.stt_lang_var = tk.StringVar(value=LANG_DISPLAY[0])
         self._searchable_combo(eng_row, self.stt_lang_var, LANG_DISPLAY,
-                               width=16, side="left", padx=4)
+                               width=16, side="left", padx=6)
 
-        mic_row = tk.Frame(f, bg=CARD); mic_row.pack(fill="x", padx=2, pady=(2,0))
-        self._label(mic_row, "Mic:").pack(side="left")
+        mic_row = self._row(setup, "Microphone:")
         self.recognizer   = sr.Recognizer()
         self._refresh_mic_list(initial=True)
         self.mic_combo = self._searchable_combo(
-            mic_row, self.selected_mic, self.mics_display, width=36,
-            side="left", padx=6)
+            mic_row, self.selected_mic, self.mics_display, width=38,
+            side="left", padx=(0,8))
         self._btn(mic_row, "Autodetect", self._autodetect_mic,
-                  color=SURFACE, padx=8).pack(side="left")
-        self.always_on_top = tk.BooleanVar(value=False)
-        ttk.Checkbutton(mic_row, text="On Top", variable=self.always_on_top,
-                        command=self.toggle_top).pack(side="right", padx=4)
-
+                  color=SURFACE, padx=8, pady=2).pack(side="left")
         self._stt_note = self._label(
-            f, appconfig.MIC_NOTE,
+            setup, appconfig.MIC_NOTE,
             fg=YELLOW, font=("Segoe UI",8))
-        self._stt_note.pack(anchor="w", padx=2, pady=(2,2))
+        self._stt_note.pack(anchor="w")
 
         # Optional: keep the microphone audio as a WAV file (off by default; stays on this computer)
-        rec_row = tk.Frame(f, bg=CARD); rec_row.pack(fill="x", padx=2, pady=(0,2))
         _rp = _prefs_load()
         self.rec_save_var = tk.BooleanVar(value=bool(_rp.get("rec_save", False)))
         self.rec_folder_var = tk.StringVar(value=str(_rp.get("rec_folder") or _default_rec_folder()))
-        ttk.Checkbutton(rec_row, text="Save recording", variable=self.rec_save_var).pack(side="left")
-        tk.Entry(rec_row, textvariable=self.rec_folder_var, bg=SURFACE, fg=FG,
-                 insertbackground=BLUE, relief="flat", font=("Segoe UI",9),
-                 width=34).pack(side="left", padx=6)
-        self._btn(rec_row, "Browse", self._rec_browse, color=SURFACE, padx=8).pack(side="left")
-        self._btn(rec_row, "Open folder", lambda: self._open_folder_ui(self.rec_folder_var.get()),
-                  color=SURFACE, padx=8).pack(side="left", padx=(4, 0))
-        self.rec_save_var.trace_add("write", lambda *_: _prefs_set("rec_save", bool(self.rec_save_var.get())))
+        rec_row = self._row(setup, "Recording:")
+        ttk.Checkbutton(rec_row, text="Keep a WAV file of what you say",
+                        variable=self.rec_save_var).pack(side="left")
+        rec_more, show_rec = self._optional(setup)
+        folder = self._row(rec_more, "   save in:")
+        self._entry(folder, self.rec_folder_var, 40).pack(side="left", padx=(0,6))
+        self._btn(folder, "Browse", self._rec_browse, color=SURFACE, padx=8, pady=2).pack(side="left")
+        self._btn(folder, "Open folder", lambda: self._open_folder_ui(self.rec_folder_var.get()),
+                  color=SURFACE, padx=8, pady=2).pack(side="left", padx=(4, 0))
+        self._label(rec_more, "One file per Start, with the silence cut out. It stays on this computer.",
+                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w")
+        self.rec_save_var.trace_add("write", lambda *_: (
+            _prefs_set("rec_save", bool(self.rec_save_var.get())), show_rec(self.rec_save_var.get())))
         self.rec_folder_var.trace_add("write", lambda *_: _prefs_set("rec_folder", self.rec_folder_var.get().strip()))
-        self._label(f, "Keeps your speech as a WAV file (one per Start, silence cut out). Off by "
-                       "default; files stay on this computer.",
-                    fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w", padx=2, pady=(0,2))
+        show_rec(self.rec_save_var.get())
 
-        st = tk.Frame(f, bg=CARD); st.pack(fill="x", padx=2, pady=(2,0))
+        f = self._card(page)
+        st = tk.Frame(f, bg=CARD); st.pack(fill="x", pady=(0,4))
         self.stt_dot      = tk.Label(st, text="●", bg=CARD, fg=FG_DIM, font=("Segoe UI",13))
         self.stt_dot.pack(side="left")
         self.status_label = self._label(st, "Press Start to begin", fg=FG_DIM)
@@ -94,13 +84,16 @@ class STTTabMixin:
         self.live_word_var = tk.StringVar(value="")
         tk.Label(st, textvariable=self.live_word_var, bg=CARD, fg=CYAN,
                  font=("Segoe UI",9,"italic")).pack(side="left", padx=(8,0))
+        self.always_on_top = tk.BooleanVar(value=False)
+        ttk.Checkbutton(st, text="Keep window on top", variable=self.always_on_top,
+                        command=self.toggle_top).pack(side="right")
 
-        self.transcript  = self._textarea(f, height=10)
+        self.transcript  = self._textarea(f, height=12)
         self.eq_canvas   = tk.Canvas(f, width=230, height=54, bg=CARD, highlightthickness=0)
         self.eq_bars     = []; self.eq_animating = False
-        self._stt_btn_frame = tk.Frame(f, bg=CARD); self._stt_btn_frame.pack(pady=(2,4))
+        self._stt_btn_frame = tk.Frame(f, bg=CARD); self._stt_btn_frame.pack(pady=(6,6))
 
-        util = tk.Frame(f, bg=CARD); util.pack(pady=(0,6))
+        util = tk.Frame(f, bg=CARD); util.pack()
         self._btn(util, "Copy",  self.copy_transcript,  color=BLUE,  fg=BG, bold=True).pack(side="left", padx=4)
         self._btn(util, "Clear", self.clear_transcript, color=SURFACE).pack(side="left", padx=4)
         self._btn(util, "Transcribe File...", self._stt_transcribe_file,
@@ -172,15 +165,19 @@ class STTTabMixin:
         for w in self._stt_btn_frame.winfo_children(): w.destroy()
         if state == "idle":
             self._btn(self._stt_btn_frame, "Start",
-                      self._stt_start, color=GREEN, fg=BG, bold=True).pack(side="left", padx=5)
+                      self._stt_start, color=GREEN, fg=BG, bold=True,
+                      padx=28, pady=7).pack(side="left", padx=5)
         elif state == "listening":
             self._btn(self._stt_btn_frame, "Stop",
-                      self._stt_stop, color=RED, fg=BG, bold=True).pack(side="left", padx=5)
+                      self._stt_stop, color=RED, fg=BG, bold=True,
+                      padx=28, pady=7).pack(side="left", padx=5)
         elif state == "stopped":
             self._btn(self._stt_btn_frame, "Continue",
-                      self._stt_continue, color=GREEN, fg=BG, bold=True).pack(side="left", padx=5)
+                      self._stt_continue, color=GREEN, fg=BG, bold=True,
+                      padx=28, pady=7).pack(side="left", padx=5)
             self._btn(self._stt_btn_frame, "Overwrite",
-                      self._stt_overwrite, color=YELLOW, fg=BG, bold=True).pack(side="left", padx=5)
+                      self._stt_overwrite, color=YELLOW, fg=BG, bold=True,
+                      padx=28, pady=7).pack(side="left", padx=5)
 
     def _stt_start(self):
         if not self._ensure_mic_access():
