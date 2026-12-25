@@ -19,7 +19,8 @@ class EffectsMixin:
         _upd()
 
 
-    def _apply_tts_fx(self, path, speed_key, pitch_key, volume_key=None, depth_key=None):
+    def _apply_tts_fx(self, path, speed_key, pitch_key, volume_key=None, depth_key=None,
+                      quiet=False):
         """Apply speed/pitch/volume to the WAV at `path`. Sliders and curves are
         either/or: in Curves mode the slider values are ignored. Returns a short
         human-readable summary for the status line."""
@@ -47,7 +48,8 @@ class EffectsMixin:
                         f"volume {vol*100:.0f}%" + dtxt)
             else:
                 text = "no effects (sliders at default)"
-            print(f"[AVS] FX: {text}")
+            if not quiet:                   # long texts apply effects once per part
+                print(f"[AVS] FX: {text}")
             return text
         except Exception:
             print("[AVS] FX skipped (audio unchanged):")

@@ -13,7 +13,7 @@ import autostart
 from api_backend import _ApiBackend
 from appconfig import _MODELS_BASE
 from prefs import _prefs_load, _prefs_path, _prefs_set
-from speech_models import get_whisper_model
+from speech_models import get_whisper_model, release_whisper, whisper_loaded
 from theme import BG, BLUE, CARD, CYAN, FG, FG_DIM, GREEN, RED, SURFACE, YELLOW
 from virtual_mic import _ext_env
 
@@ -284,10 +284,13 @@ class ApiPanelMixin:
             full = full_var.get()                  # Tk variables are read on the main thread
             downloads_too = ("kokoro", "vctk", "whisper") if dl_var.get() else ()
 
+            keep = whisper_loaded()                # in use before the test: leave it loaded
+
             def work():
                 try:
                     rc = selftest.run(out=out, full=full, reinstall=downloads_too,
-                                      models_dir=_MODELS_BASE, whisper=get_whisper_model)
+                                      models_dir=_MODELS_BASE, whisper=get_whisper_model,
+                                      release=None if keep else release_whisper)
                 except Exception as e:
                     out(f"  [FAIL] the self-test crashed: {e!r}")
                     rc = 1

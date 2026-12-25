@@ -66,10 +66,26 @@ class Checks(unittest.TestCase):
                     "sys.exit(0 if key == 'kokoro' else 'network is down')\n")
         self.addCleanup(os.remove, f.name)
         rep = selftest.Report(out=lambda line: None)
-        with mock.patch.dict(os.environ, {"AVS_APP_CMD": f'"{sys.executable}" "{f.name}"'.replace("\\", "/")}):
+        with mock.patch.dict(os.environ, {"AVS_APP_CMD": f'"{sys.executable}" "{f.name}"'.replace("\\", "/")}), \
+                mock.patch.object(selftest_full, "free_mb", return_value=None):
             selftest_full.download_checks(rep, ["kokoro", "vctk"], lambda line: None)
         self.assertEqual([r[1] for r in rep.rows], ["PASS", "FAIL"])
         self.assertIn("network is down", rep.rows[1][2])
+
+    def test_steps_are_skipped_when_memory_is_short(self):
+        rep = selftest.Report(out=lambda line: None)
+        with mock.patch.object(selftest_full, "free_mb", return_value=1000), \
+                mock.patch.object(selftest_full.subprocess, "run") as started:
+            selftest_full.download_checks(rep, ["whisper"], lambda line: None)
+        self.assertEqual(rep.rows[0][1], "SKIP")
+        self.assertIn("not enough free memory", rep.rows[0][2])
+        started.assert_not_called()
+        with mock.patch.object(selftest_full, "free_mb", return_value=None):
+            self.assertIsNone(selftest_full.short_of_memory("xtts"))
+
+    def test_free_memory_is_read(self):
+        free = selftest_full.free_mb()
+        self.assertTrue(free is None or free > 0)
 
     def test_unknown_reinstall_name_is_refused(self):
         self.assertEqual(selftest.main(["--reinstall", "nonsense"]), 2)

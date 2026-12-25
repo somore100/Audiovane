@@ -244,6 +244,7 @@ class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixi
             if not proceed:
                 return
         self._settings_save()
+        self._cancel_speech_jobs()      # a long Preview / Save must not delay closing
         try:
             self._api_stop()
         except Exception:

@@ -153,6 +153,20 @@ def split_sentences(text, limit=260):
     return units
 
 
+def speech_chunks(text, limit=200):
+    """Cut a long text into pieces of whole sentences, about `limit` characters each,
+    so that it can be spoken piece by piece with progress and a way to stop."""
+    chunks = []
+    for unit in split_sentences(text):
+        if chunks and len(chunks[-1]) + 1 + len(unit) <= limit:
+            # a line without end punctuation stays on its own line, so it still gets a pause
+            sep = " " if chunks[-1][-1] in ".!?,;:\u3002\uff01\uff1f" else "\n"
+            chunks[-1] += sep + unit
+        else:
+            chunks.append(unit)
+    return chunks
+
+
 def stitch(parts, sr, gap_s=0.18):
     """Join audio pieces with a short silence. Returns (audio, [(t0, t1)])
     where (t0, t1) is each piece's span in seconds."""

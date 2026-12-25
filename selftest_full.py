@@ -22,6 +22,48 @@ LONG_TEXT = ("The morning train left the station at seven o'clock. "
              "Most of the passengers were still half asleep. "
              "A young woman opened the window and watched the green fields go by.")
 DOWNLOADABLE = ("kokoro", "vctk", "xtts", "whisper")
+# Free memory a step needs, in MB: the peak measured on Linux plus a margin. Without it
+# the system kills a process (often taking the terminal with it) instead of failing a check.
+NEEDS_MB = {"kokoro": 700, "vctk": 1800, "whisper": 2500, "xtts": 5000}
+
+
+def free_mb():
+    """Memory that can be used without swapping, in MB; None if it cannot be told."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in
+                    ("total", "free", "page", "page_free", "virtual", "virtual_free", "extended")]
+            st = Status()
+            st.size = ctypes.sizeof(st)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return None
+            return st.free // 1048576
+        if sys.platform == "darwin":
+            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
+            page = int(out.split("page size of ")[1].split()[0])
+            pages = dict(line.split(":", 1) for line in out.splitlines()[1:] if ":" in line)
+            return sum(int(pages["Pages " + k].strip(" .")) for k in
+                       ("free", "inactive", "speculative")) * page // 1048576
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except Exception:
+        return None
+    return None
+
+
+def short_of_memory(key):
+    """A SKIP result when there is not enough memory to load model `key`, else None."""
+    free, need = free_mb(), NEEDS_MB.get(key)
+    if free is None or need is None or free >= need:
+        return None
+    return ("skip", f"not enough free memory ({free / 1024:.1f} GB free, about {need / 1024:.1f} GB "
+                    "needed). Close other programs and run the test again")
 
 
 def default_models_dir():
@@ -104,6 +146,9 @@ def full_checks(rep, ctx, models_dir, whisper=None):
 
     for engine in ctx["tts"]:
         def every_engine(engine=engine):
+            short = short_of_memory(engine)
+            if short:
+                return short
             body = json.dumps({"input": TEXT, "model": engine, "response_format": "wav"}).encode()
             st, data = http("POST", "/audio/speech", body, {"Content-Type": "application/json"},
                             timeout=1800)
@@ -128,8 +173,13 @@ def full_checks(rep, ctx, models_dir, whisper=None):
         files = {}
 
         def make_files():
+            nonlocal why
             if not usable:
                 return ("skip", why)
+            short = short_of_memory("whisper")
+            if short:
+                why = "skipped for lack of memory"
+                return short
             data = speak(LONG_TEXT)
             with open(source, "wb") as f:
                 f.write(data)
@@ -189,6 +239,9 @@ def download_checks(rep, keys, out):
     """Each model is fetched into an empty throwaway folder by a separate process."""
     for key in keys:
         def fresh(key=key):
+            short = short_of_memory(key)
+            if short:
+                return short
             cmd = M.app_command("--selftest")
             assert cmd, "cannot find the program to start"
             work = tempfile.mkdtemp(prefix=f"avs_dl_{key}_")

@@ -16,6 +16,7 @@ import speech_recognition as sr
 from appconfig import TTS_ENGINES, VOSK_MODEL_DIR
 from languages import (LANG_DISPLAY, LANG_VOSK, LANG_WHISPER, LANG_XTTS, SPEAKER_MAP,
                        XTTS_SUPPORTED)
+from prefs import _prefs_load, _prefs_set
 from speech_models import (FASTER_WHISPER_AVAILABLE, VOSK_AVAILABLE, WHISPER_AVAILABLE,
                            _VC_FW, _vosk_model_ok, get_fwhisper_model, get_vosk_model,
                            get_whisper_model)
@@ -89,10 +90,15 @@ class VoiceChangerMixin:
         # Pipeline mode
         pl = tk.Frame(f, bg=CARD); pl.pack(fill="x", padx=2, pady=3)
         self._label(pl, "Mode:").pack(side="left")
-        self.vc_mode = tk.StringVar(value="TTS pipeline (STT→TTS)")
-        ttk.Combobox(pl, textvariable=self.vc_mode, state="readonly",
-                     values=["Pitch only", "TTS pipeline (STT→TTS)"],
-                     width=24, font=("Segoe UI",9)).pack(side="left", padx=6)
+        modes = ["Pitch only", "TTS pipeline (STT→TTS)"]
+        saved = _prefs_load().get("vc_mode")
+        self.vc_mode = tk.StringVar(value=saved if saved in modes else modes[1])
+        mode_box = ttk.Combobox(pl, textvariable=self.vc_mode, state="readonly",
+                                values=modes, width=24, font=("Segoe UI",9))
+        mode_box.pack(side="left", padx=6)
+        mode_box.bind("<<ComboboxSelected>>", self._vc_mode_changed)
+        self._label(pl, "Pitch only = your own voice, shifted. No text-to-speech.",
+                    fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left", padx=4)
 
         # Model choices
         r1 = tk.Frame(f, bg=CARD); r1.pack(fill="x", padx=2, pady=3)
@@ -169,6 +175,12 @@ class VoiceChangerMixin:
         self._btn(br, "Stop", self._vc_stop, color=RED, fg=BG, bold=True).pack(side="left", padx=5)
 
         self._vc_running = False
+
+    def _vc_mode_changed(self, _event=None):
+        _prefs_set("vc_mode", self.vc_mode.get())
+        if self._vc_running:            # the running loop only knows the old mode: restart it
+            self._vc_stop()
+            self.root.after(300, self._vc_start)     # after the old loop has let the mic go
 
     def _vc_start(self):
         if self._vc_running: return

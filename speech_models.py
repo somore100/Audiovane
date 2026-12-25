@@ -1,4 +1,5 @@
 """Speech-to-text engines: which are installed, and the shared, lazily loaded models."""
+import gc
 import os
 
 import model_lock
@@ -80,6 +81,16 @@ def get_whisper_model():
         else:
             _whisper_model = _LockedModel(whisper.load_model("small"))
     return _whisper_model
+
+def whisper_loaded():
+    return _whisper_model is not None
+
+@model_lock.locked
+def release_whisper():
+    """Let the openai-whisper model go; the next get_whisper_model() loads it again."""
+    global _whisper_model
+    _whisper_model = None
+    gc.collect()
 
 @model_lock.locked
 def get_vosk_model(lang_code):

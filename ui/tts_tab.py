@@ -22,6 +22,22 @@ from prefs import (LAST_FOLDER, _default_out_folder, _settings_path, persist_fav
 from theme import (BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, GREEN, PURPLE, RED, SURFACE,
                    YELLOW)
 
+# Longer texts are spoken piece by piece, so there is progress to show and a place to stop
+LONG_TEXT_CHARS = 600
+
+
+class _Cancelled(Exception):
+    """A long Preview / Save was stopped."""
+
+
+def _duration(seconds):
+    if seconds < 90:
+        return f"{max(1, round(seconds))} s"
+    minutes = round(seconds / 60)
+    if minutes < 90:
+        return f"{minutes} min"
+    return f"{minutes // 60} h {minutes % 60} min"
+
 
 class TTSTabMixin:
     def _build_tts_frame(self):
@@ -412,8 +428,14 @@ class TTSTabMixin:
         return t
 
     def _set_tts_status(self, t, c=FG_DIM): self.tts_status.config(text=t, fg=c)
-    def _start_loading(self, msg): self._prog_label.config(text=msg, fg=BLUE); self._progressbar_w.start(12)
-    def _stop_loading(self): self._progressbar_w.stop(); self._progressbar_w["value"]=0; self._prog_label.config(text="")
+    def _start_loading(self, msg):
+        self._prog_label.config(text=msg, fg=BLUE)
+        self._progressbar_w.config(mode="indeterminate"); self._progressbar_w.start(12)
+
+    def _stop_loading(self):
+        self._progressbar_w.stop()
+        self._progressbar_w.config(mode="indeterminate", value=0)
+        self._prog_label.config(text="")
     def _is_xtts(self): return self.tts_engine.get().startswith("XTTS")
 
     # ---- one synthesis call, any engine ---------------------------------
@@ -433,6 +455,106 @@ class TTSTabMixin:
             TTS_ENGINES["xtts"].synthesize(text, voice, out, lang)
         else:
             TTS_ENGINES[key].synthesize(text, voice, out)
+
+    # ---- long texts: piece by piece, with progress and Stop -------------
+    def _speech_progress(self, cancel, t0, done, total):
+        """Worker thread: show how far a long job is; ends it if it was cancelled."""
+        if cancel.is_set():
+            raise _Cancelled
+        left = (time.time() - t0) / done * (total - done) if done else None
+        msg = f"Generating: {100 * done // total}% done"
+        if left is not None:
+            msg += f", about {_duration(left)} left"
+
+        def show():
+            if cancel.is_set():
+                return
+            self._progressbar_w.stop()
+            self._progressbar_w.config(mode="determinate", maximum=total, value=done)
+            self._prog_label.config(text=msg + " (Stop cancels)", fg=BLUE)
+        self.root.after(0, show)
+
+    def _speech_pieces(self, text):
+        """[(piece, extra)] for a long text; extra is the (speed, pitch) of the selected span."""
+        import audio_fx
+        job = getattr(self, "_sel_job", None)
+        if not job or job[0] != text:
+            return [(c, None) for c in audio_fx.speech_chunks(text)]
+        _full, parts, sp, pt = job
+        return [(c, (sp, pt) if i == 1 else None)
+                for i, part in enumerate(parts) for c in audio_fx.speech_chunks(part)]
+
+    def _synth_long(self, snap, text, out, cancel):
+        """Write `text` to `out` piece by piece (effects included), so that hours of
+        audio are never held in memory. Returns the effects summary."""
+        import audio_fx
+        import soundfile as sf
+        pieces = self._speech_pieces(text)
+        if not pieces:
+            raise ValueError("Nothing to speak.")
+        total, done, t0 = sum(len(p) for p, _ in pieces), 0, time.time()
+        fx, target = "no effects (sliders at default)", None
+        try:
+            for piece, extra in pieces:
+                self._speech_progress(cancel, t0, done, total)
+                tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False); tmp.close()
+                try:
+                    self._tts_synth(snap, piece, tmp.name)
+                    if extra:
+                        audio_fx.apply_fx(tmp.name, *extra)
+                    fx = self._apply_tts_fx(tmp.name, "speed", "pitch", "volume", "depth",
+                                            quiet=True)
+                    y, sr = audio_fx.load_wav_mono(tmp.name)
+                finally:
+                    try: os.remove(tmp.name)
+                    except OSError: pass
+                if target is None:
+                    target = sf.SoundFile(out, "w", sr, 1, subtype="PCM_16", format="WAV")
+                elif sr != target.samplerate:
+                    import librosa
+                    y = librosa.resample(y, orig_sr=sr, target_sr=target.samplerate)
+                target.write(y.clip(-1.0, 1.0))
+                target.write([0.0] * int(target.samplerate * 0.15))
+                done += len(piece)
+        finally:
+            if target is not None:
+                target.close()
+        if cancel.is_set():
+            raise _Cancelled
+        print(f"[AVS] FX: {fx}")
+        return fx
+
+    def _render_speech(self, text, sid, out, cancel):
+        """Speak `text` into `out` with the tab's effects; returns the effects summary."""
+        snap = self._tts_snapshot(sid)
+        if self._curves.get("on"):
+            # curves are placed on a timeline built sentence by sentence;
+            # reuse that exact audio so they line up
+            t0 = time.time()
+            ref = self._get_timed_ref(
+                text, snap, lambda n, total: self._speech_progress(cancel, t0, n - 1, total))
+            shutil.copyfile(ref["path"], out)
+        elif len(text) > LONG_TEXT_CHARS:
+            return self._synth_long(snap, text, out, cancel)
+        else:
+            self._tts_synth_sel(snap, text, out)
+        return self._apply_tts_fx(out, "speed", "pitch", "volume", "depth")
+
+    def _cancel_speech_jobs(self):
+        """End long Preview / Save jobs at the next piece (Stop, and closing the window)."""
+        for cancel in list(getattr(self, "_speech_jobs", {})):
+            cancel.set()
+
+    def _speech_job(self, kind):
+        """A new cancel flag for a "preview" or "save" job, listed until the job ends."""
+        cancel = threading.Event()
+        self.__dict__.setdefault("_speech_jobs", {})[cancel] = kind
+        return cancel
+
+    def _long_text_note(self, text, plain):
+        if len(text) <= LONG_TEXT_CHARS:
+            return plain
+        return f"Long text: about {_duration(len(text) / 16)} of audio. Stop cancels."
 
     def _sel_capture(self):
         """Main thread: remember the selected text span and its extra
@@ -629,13 +751,14 @@ class TTSTabMixin:
             if not self._ensure_engine_tos("xtts"):
                 return
         self._start_loading("Loading model and generating speech...")
-        self._set_tts_status("Generating preview...", YELLOW)
+        self._set_tts_status(self._long_text_note(text, "Generating preview..."), YELLOW)
         self._sel_capture()
         self._preview_busy = True
         self._preview_gen = getattr(self, "_preview_gen", 0) + 1
         self._settings_schedule()
         threading.Thread(target=self._do_preview,
-                         args=(text, sid, self._preview_gen), daemon=True).start()
+                         args=(text, sid, self._preview_gen, self._speech_job("preview")),
+                         daemon=True).start()
 
     def _log_tts_job(self, text, sid, label):
         """Print what's actually happening to the terminal - engine,
@@ -655,25 +778,21 @@ class TTSTabMixin:
             print(f"[AVS] {label}: engine=VCTK voice={sid} chars={len(text)}")
         return time.time()
 
-    def _do_preview(self, text, sid, gen=None):
+    def _do_preview(self, text, sid, gen, cancel):
         try:
-            self._do_preview_inner(text, sid, gen)
+            self._do_preview_inner(text, sid, gen, cancel)
+        except _Cancelled:
+            print("[AVS] Preview cancelled")
         finally:
+            self._speech_jobs.pop(cancel, None)
             self._preview_busy = False
 
-    def _do_preview_inner(self, text, sid, gen=None):
+    def _do_preview_inner(self, text, sid, gen, cancel):
         t0 = self._log_tts_job(text, sid, "Preview")
         try:
             tmp = types.SimpleNamespace(name=tempfiles.new_wav())
             self.preview_temp = tmp.name
-            if self._curves.get("on"):
-                # curves are placed on a timeline built sentence by sentence;
-                # reuse that exact audio so they line up
-                ref = self._get_timed_ref(text, self._tts_snapshot(sid))
-                shutil.copyfile(ref["path"], tmp.name)
-            else:
-                self._tts_synth_sel(self._tts_snapshot(sid), text, tmp.name)
-            fx = self._apply_tts_fx(tmp.name, "speed", "pitch", "volume", "depth")
+            fx = self._render_speech(text, sid, tmp.name, cancel)
             print(f"[AVS] Preview ready in {time.time()-t0:.1f}s -> {tmp.name}")
             if gen is not None and gen != getattr(self, "_preview_gen", gen):
                 print("[AVS] Preview was stopped while generating - not playing it")
@@ -683,6 +802,8 @@ class TTSTabMixin:
             _col = YELLOW if "FAILED" in fx else GREEN
             self.root.after(0, lambda: self._set_tts_status(
                 f"Playing preview - {fx}", _col))
+        except _Cancelled:
+            raise
         except Exception as e:
             print(f"[AVS] Preview failed: {e}")
             traceback.print_exc()
@@ -697,9 +818,21 @@ class TTSTabMixin:
         # bumping the counter makes a preview that is still being generated
         # discard its audio instead of playing it when it finishes
         self._preview_gen = getattr(self, "_preview_gen", 0) + 1
-        pygame.mixer.music.stop(); self._stop_loading()
-        self._set_tts_status("Stopped" + (" (finishing the running job...)"
-                             if getattr(self, "_preview_busy", False) else ""), FG_DIM)
+        playing = pygame.mixer.music.get_busy()
+        previewing = getattr(self, "_preview_busy", False)
+        pygame.mixer.music.stop()
+        # A Save carries on when Stop was meant for the preview; with no preview
+        # playing or being made, Stop cancels the Save.
+        jobs = getattr(self, "_speech_jobs", {})
+        for cancel, kind in list(jobs.items()):
+            if kind == "preview" or not (playing or previewing):
+                cancel.set()
+        if any(not c.is_set() for c in list(jobs)):
+            self._set_tts_status("Preview stopped - still saving (Stop again cancels)", FG_DIM)
+            return
+        self._stop_loading()
+        self._set_tts_status("Stopped" + (" (finishing the current part...)"
+                             if previewing else ""), FG_DIM)
 
     def generate_voice(self):
         text = self._get_text()
@@ -721,23 +854,23 @@ class TTSTabMixin:
         if not out: return
         self._sel_capture()
         self._start_loading("Generating and saving audio...")
-        self._set_tts_status("Saving audio...", YELLOW)
-        threading.Thread(target=self._do_save, args=(text,sid,out), daemon=True).start()
+        self._set_tts_status(self._long_text_note(text, "Saving audio..."), YELLOW)
+        threading.Thread(target=self._do_save, args=(text, sid, out, self._speech_job("save")),
+                         daemon=True).start()
 
-    def _do_save(self, text, sid, out):
+    def _do_save(self, text, sid, out, cancel):
         t0 = self._log_tts_job(text, sid, "Save")
         try:
-            if self._curves.get("on"):
-                ref = self._get_timed_ref(text, self._tts_snapshot(sid))
-                shutil.copyfile(ref["path"], out)
-            else:
-                self._tts_synth_sel(self._tts_snapshot(sid), text, out)
-            fx = self._apply_tts_fx(out, "speed", "pitch", "volume", "depth")
+            fx = self._render_speech(text, sid, out, cancel)
             print(f"[AVS] Saved in {time.time()-t0:.1f}s -> {out}")
             self.root.after(0, self._stop_loading)
             self.root.after(0, lambda: messagebox.showinfo("Saved!", f"Audio saved to:\n{out}\n\nEffects: {fx}"))
             _col = YELLOW if "FAILED" in fx else GREEN
             self.root.after(0, lambda: self._set_tts_status(f"Saved! - {fx}", _col))
+        except _Cancelled:
+            try: os.remove(out)                 # half a file is no use
+            except OSError: pass
+            print("[AVS] Save cancelled")
         except Exception as e:
             try:
                 if os.path.getsize(out) == 0:       # drop the empty placeholder get_next_filename() reserved
@@ -752,6 +885,8 @@ class TTSTabMixin:
             self.root.after(0, self._stop_loading)
             self.root.after(0, lambda err=str(e): messagebox.showerror("TTS Error", err))
             self.root.after(0, lambda: self._set_tts_status("Error", RED))
+        finally:
+            self._speech_jobs.pop(cancel, None)
 
     def _open_curve_editor(self):
         from curve_editor import open_editor

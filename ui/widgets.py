@@ -347,6 +347,37 @@ class WidgetsMixin:
         e.bind("<FocusIn>", lambda ev: e.after_idle(lambda: e.selection_range(0, "end")))
         var.trace_add("write", show)
         show()
+
+        # Fine steps: one unit of the last digit shown (1 % or 0.1 st / depth),
+        # with the arrow buttons, Left / Right on the slider or Up / Down in the box
+        unit_step = 0.1 if ".1f" in fmt else 1.0
+        slider = next((w for w in reversed(parent.winfo_children())
+                       if isinstance(w, ttk.Scale)), None)
+
+        def nudge(direction):
+            if slider is not None and slider.instate(["disabled"]):
+                return "break"
+            if st["dirty"]:
+                commit()
+            try:
+                steps = round(var.get() * scale / unit_step) + direction
+                var.set(min(max(steps * unit_step / scale, lo), hi))
+            except (tk.TclError, ValueError):
+                pass
+            return "break"
+
+        for text, direction, side in (("\u25c0", -1, {"before": e}), ("\u25b6", 1, {"after": e})):
+            tk.Button(parent, text=text, command=lambda d=direction: nudge(d),
+                      bg=SURFACE, fg=FG, activebackground=BORDER, activeforeground=CYAN,
+                      relief="flat", bd=0, highlightthickness=0, padx=3, pady=0,
+                      font=("Segoe UI", 7), cursor="hand2", takefocus=False,
+                      repeatdelay=400, repeatinterval=60).pack(side="left", padx=1, fill="y", **side)
+        e.bind("<Up>", lambda ev: nudge(1))
+        e.bind("<Down>", lambda ev: nudge(-1))
+        if slider is not None:
+            slider.bind("<Button-1>", lambda ev: slider.focus_set(), add="+")
+            for key, direction in (("<Left>", -1), ("<Down>", -1), ("<Right>", 1), ("<Up>", 1)):
+                slider.bind(key, lambda ev, d=direction: nudge(d))
         return e
 
     def _open_folder_ui(self, path):
