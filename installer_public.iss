@@ -6,7 +6,7 @@
 
 #define AppName      "Audiovane"
 #define AppShortName "Local TTS"
-#define AppVersion   "1.3.3"
+#define AppVersion   "1.4.0"
 #define AppPublisher "domore100"
 #define AppExeName   "Audiovane.exe"
 #define AppURL       "https://github.com/somore100/audiovane"

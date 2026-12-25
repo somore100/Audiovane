@@ -1,7 +1,7 @@
 """The program's version. The build workflow also writes build_info.py (the commit), so
 two test builds of the same version can be told apart."""
 
-APP_VERSION = "1.3.3"          # keep installer_public.iss (AppVersion) in step
+APP_VERSION = "1.4.0"          # keep installer_public.iss (AppVersion) in step
 
 try:
     from build_info import BUILD
