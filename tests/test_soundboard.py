@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import audio_fx  # noqa: E402
 import soundboard  # noqa: E402
 import voice_presets  # noqa: E402
 
@@ -49,6 +50,37 @@ class PresetTests(unittest.TestCase):
         x = voice(0.3)
         self.assertGreater(len(voice_presets.apply_array(x, SR, "Cave")), len(x) + SR // 10)
         self.assertEqual(len(voice_presets.apply_array(x, SR, voice_presets.NONE)), len(x))
+
+
+class BassTests(unittest.TestCase):
+    def level(self, hz, db):
+        t = np.arange(SR) / SR
+        x = (0.1 * np.sin(2 * np.pi * hz * t)).astype(np.float32)
+        y = audio_fx.Bass(SR).process(x, db)
+        return float(np.sqrt(np.mean(y[SR // 4:] ** 2)) / np.sqrt(np.mean(x[SR // 4:] ** 2)))
+
+    def test_low_tones_change_and_high_tones_do_not(self):
+        self.assertGreater(self.level(60, 12), 3.0)
+        self.assertLess(self.level(60, -12), 0.35)
+        self.assertAlmostEqual(self.level(3000, 12), 1.0, delta=0.05)
+        self.assertEqual(self.level(60, 0), 1.0)
+
+    def test_blocks_sound_like_one_piece(self):
+        x = voice(0.5)
+        one = audio_fx.Bass(SR).process(x, 8)
+        live = audio_fx.Bass(SR)
+        many = np.concatenate([live.process(x[i:i + 512], 8) for i in range(0, len(x), 512)])
+        np.testing.assert_allclose(one, many, atol=1e-5)
+
+    def test_bass_alone_changes_a_file_without_clipping(self):
+        import soundfile as sf
+        fd, path = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        t = np.arange(SR) / SR
+        sf.write(path, 0.8 * np.sin(2 * np.pi * 60 * t), SR)
+        self.assertTrue(audio_fx.apply_fx(path, bass=12))
+        self.assertLess(np.max(np.abs(sf.read(path)[0])), 0.99)
 
 
 class PadTests(unittest.TestCase):

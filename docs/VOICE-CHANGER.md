@@ -27,6 +27,8 @@ Voice cloning (XTTS-v2 from a reference recording) is a text-to-speech feature. 
 
 **Voice preset** sets the pitch and adds effects (echo, radio band, robot tone and so on). It works in both modes and can be changed while the voice changer runs. These are effects, not imitations of a real person.
 
+**Bass** turns the low tones up or down (up to 12 dB). The Text-to-Speech panel and each soundboard button have it too. It is different from **Depth**, which changes how big the voice sounds.
+
 The **Soundboard** panel has buttons that each speak a phrase or play your own WAV, MP3, OGG or FLAC file, with its own voice, preset, pitch and speed. Right-click a button to change or remove it. To talk and play sounds in the same call, run the voice changer (Pitch only) and pick `Audiovane_Mic` as the microphone in the call app.
 
 ## Virtual microphone

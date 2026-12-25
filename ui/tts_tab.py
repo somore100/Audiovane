@@ -178,6 +178,15 @@ class TTSTabMixin:
                   color=SURFACE, padx=6).pack(side="left", padx=4)
         self._label(dep, "+ deeper / - lighter, pitch unchanged",
                     fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left", padx=4)
+        bas = tk.Frame(f, bg=CARD); bas.pack(fill="x", padx=2, pady=4)
+        self._label(bas, "Bass:").pack(side="left")
+        self.tts_bass = tk.DoubleVar(value=0.0)
+        ttk.Scale(bas, from_=-12.0, to=12.0, orient="horizontal",
+                  variable=self.tts_bass, length=200).pack(side="left", padx=6)
+        self._value_entry(bas, self.tts_bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB")
+        self._btn(bas, "Reset", lambda: self.tts_bass.set(0.0),
+                  color=SURFACE, padx=6).pack(side="left", padx=4)
+        self._fx_track(self.tts_bass, "bass")
         self._fx_track(self.tts_speed, "speed")
         self._fx_track(self.tts_pitch, "pitch")
         self._fx_track(self.tts_volume, "volume")
@@ -503,7 +512,7 @@ class TTSTabMixin:
                     if extra:
                         audio_fx.apply_fx(tmp.name, *extra)
                     fx = self._apply_tts_fx(tmp.name, "speed", "pitch", "volume", "depth",
-                                            quiet=True)
+                                            quiet=True, bass_key="bass")
                     y, sr = audio_fx.load_wav_mono(tmp.name)
                 finally:
                     try: os.remove(tmp.name)
@@ -538,7 +547,7 @@ class TTSTabMixin:
             return self._synth_long(snap, text, out, cancel)
         else:
             self._tts_synth_sel(snap, text, out)
-        return self._apply_tts_fx(out, "speed", "pitch", "volume", "depth")
+        return self._apply_tts_fx(out, "speed", "pitch", "volume", "depth", bass_key="bass")
 
     def _cancel_speech_jobs(self):
         """End long Preview / Save jobs at the next piece (Stop, and closing the window)."""

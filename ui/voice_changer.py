@@ -96,6 +96,15 @@ class VoiceChangerMixin:
                   color=SURFACE, padx=6).pack(side="left", padx=4)
         self._label(dc, "+ deeper / - lighter (TTS pipeline mode only)",
                     fg=FG_DIM, font=("Segoe UI", 8)).pack(side="left", padx=4)
+        bc = tk.Frame(f, bg=CARD); bc.pack(fill="x", padx=2, pady=3)
+        self._label(bc, "Bass:").pack(side="left")
+        self.vc_bass = tk.DoubleVar(value=0.0)
+        ttk.Scale(bc, from_=-12.0, to=12.0, orient="horizontal",
+                  variable=self.vc_bass, length=200).pack(side="left", padx=6)
+        self._value_entry(bc, self.vc_bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB")
+        self._btn(bc, "Reset", lambda: self.vc_bass.set(0.0),
+                  color=SURFACE, padx=6).pack(side="left", padx=4)
+        self._fx_track(self.vc_bass, "vc_bass")
         self._fx_track(self.vc_speed, "vc_speed")
         self._fx_track(self.vc_pitch, "vc_pitch")
         self._fx_track(self.vc_depth, "vc_depth")
@@ -466,6 +475,8 @@ class VoiceChangerMixin:
                       flush=True)
                 shown = None
                 fx = voice_presets.Effect(self._vc_preset, rate)
+                import audio_fx
+                bass = audio_fx.Bass(rate)
                 while alive():
                     data = source.stream.read(chunk)
                     x = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
@@ -475,6 +486,7 @@ class VoiceChangerMixin:
                         fx = voice_presets.Effect(self._vc_preset, rate)
                         shown = None
                     y = fx.process(y)
+                    y = bass.process(y, getattr(self, "_fx_vals", {}).get("vc_bass", 0.0))
                     a = np.abs(y)                          # soft limiter above 0.8
                     y = np.where(a > 0.8, np.sign(y) * (0.8 + 0.2 * np.tanh((a - 0.8) / 0.2)), y)
                     pcm = (y * 32767.0).astype(np.int16).tobytes()
@@ -640,6 +652,7 @@ class VoiceChangerMixin:
                                     self._apply_tts_fx(fp.name, "vc_speed", "vc_pitch",
                                                        None, "vc_depth")
                                     voice_presets.apply_file(fp.name, self._vc_preset)
+                                    audio_fx.apply_bass(fp.name, self._fx_vals.get("vc_bass", 0.0))
                                 except Exception:
                                     try: os.remove(fp.name)
                                     except OSError: pass
