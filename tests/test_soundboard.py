@@ -83,6 +83,38 @@ class BassTests(unittest.TestCase):
         self.assertLess(np.max(np.abs(sf.read(path)[0])), 0.99)
 
 
+class EchoTests(unittest.TestCase):
+    def click(self):
+        x = np.zeros(SR, dtype=np.float32)
+        x[:50] = 0.5
+        return x
+
+    def test_repeats_come_at_the_gap_and_fade(self):
+        y = voice_presets.LiveEcho(SR).process(self.click(), 1.0, 200)
+        gap = int(SR * 0.2)
+        peaks = [float(np.abs(y[i * gap:i * gap + 60]).max()) for i in range(4)]
+        self.assertEqual(peaks, sorted(peaks, reverse=True))
+        self.assertGreater(peaks[1], 0.2)
+        self.assertLess(np.abs(y[100:gap - 100]).max(), 1e-6)
+
+    def test_off_leaves_the_sound_alone(self):
+        x = voice(0.2)
+        self.assertIs(voice_presets.LiveEcho(SR).process(x, 0.0, 200), x)
+
+    def test_file_gets_longer_and_keeps_the_start(self):
+        import soundfile as sf
+        fd, path = tempfile.mkstemp(suffix=".wav")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        sf.write(path, voice(0.5), SR)
+        voice_presets.apply_echo(path, 0.5, 300)
+        y, sr = sf.read(path, dtype="float32")
+        self.assertGreater(len(y), int(SR * 1.0))
+        self.assertLess(np.abs(y).max(), 1.0)
+        np.testing.assert_allclose(y[:SR // 4], voice(0.25), atol=1e-3)
+        self.assertFalse(os.path.exists(path + ".echo"))
+
+
 class PadTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

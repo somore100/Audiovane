@@ -18,6 +18,8 @@ class SettingsMixin:
         ("speed", "tts_speed"), ("pitch", "tts_pitch"), ("volume", "tts_volume"),
         ("depth", "tts_depth"), ("vc_depth", "vc_depth"),
         ("bass", "tts_bass"), ("vc_bass", "vc_bass"),
+        ("echo", "tts_echo"), ("echo_ms", "tts_echo_ms"),
+        ("vc_echo", "vc_echo"), ("vc_echo_ms", "vc_echo_ms"),
         ("curves_on", "tts_curves_on"),
         ("stt_engine", "stt_engine"), ("stt_lang", "stt_lang_var"),
         ("captions_lang", "captions_lang_var"), ("captions_format", "captions_format_var"),
@@ -130,6 +132,9 @@ class SettingsMixin:
             put("vc_depth", "vc_depth", lo=-8.0, hi=8.0, kind=float)
             put("tts_bass", "bass", lo=-12.0, hi=12.0, kind=float)
             put("vc_bass", "vc_bass", lo=-12.0, hi=12.0, kind=float)
+            for var, key in (("tts_echo", "echo"), ("vc_echo", "vc_echo")):
+                put(var, key, lo=0.0, hi=1.0, kind=float)
+                put(var + "_ms", key + "_ms", lo=40.0, hi=600.0, kind=float)
             try:
                 cv = d.get("curves", {})
                 for k in ("speed", "pitch", "volume"):

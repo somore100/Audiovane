@@ -25,6 +25,7 @@ PRESETS = {
     "Megaphone":             (0.0, [("band", 500, 4000), ("drive", 6.0), ("gain", 1.6)]),
     "Underwater":            (0.0, [("wobble", 3.0, 0.004), ("band", 0, 700), ("gain", 1.6)]),
     "Cave":                  (0.0, [("echo", 0.21, 0.45, 0.5), ("echo", 0.083, 0.35, 0.3)]),
+    "Harp (ringing)":        (0.0, [("harp",)]),
 }
 PRESET_NAMES = list(PRESETS)
 
@@ -68,6 +69,16 @@ class _Echo:
             out[i:i + d] = seg + self.mix * old
             self.line = np.concatenate([self.line[len(seg):], seg + self.fb * old])
         return out
+
+
+class _Harp:
+    """The voice sets four tuned "strings" ringing (a chord), like the singing
+    tone of feedback, but one that always dies away."""
+    def __init__(self, sr):
+        self.strings = [_Echo(sr, 1.0 / hz, 0.93, 0.93) for hz in (262.0, 330.0, 392.0, 523.0)]
+
+    def __call__(self, x):
+        return 0.5 * x + 0.12 * sum(string(x) - x for string in self.strings)
 
 
 class _Ring:
@@ -136,7 +147,7 @@ class _Crackle:
 
 
 _STEPS = {"band": _Band, "echo": _Echo, "ring": _Ring, "wobble": _Wobble,
-          "drive": _Drive, "gain": _Gain, "crackle": _Crackle}
+          "drive": _Drive, "gain": _Gain, "crackle": _Crackle, "harp": _Harp}
 
 
 class Effect:
@@ -151,13 +162,66 @@ class Effect:
         return x.astype(np.float32)
 
 
+ECHO_MS_MIN, ECHO_MS_MAX = 40.0, 600.0
+
+
+class LiveEcho:
+    """The adjustable echo: `amount` 0..1, `gap_ms` between repeats. Every repeat
+    is quieter than the one before, so it cannot run away like real feedback."""
+    def __init__(self, sample_rate):
+        self.sr = sample_rate
+        self._echo, self._gap = None, None
+
+    def process(self, block, amount, gap_ms):
+        amount = min(max(float(amount), 0.0), 1.0)
+        if amount < 0.01:
+            self._echo = None
+            return block
+        gap = min(max(float(gap_ms), ECHO_MS_MIN), ECHO_MS_MAX)
+        if self._echo is None or gap != self._gap:
+            self._echo, self._gap = _Echo(self.sr, gap / 1000.0, 0.0, 0.0), gap
+        self._echo.fb, self._echo.mix = 0.75 * amount, 0.8 * amount
+        return self._echo(np.asarray(block, dtype=np.float64)).astype(np.float32)
+
+
+def apply_echo(path, amount, gap_ms):
+    """Add the echo to the WAV at `path`, room for the repeats included. Works
+    block by block: a long text makes hours of audio."""
+    if float(amount) < 0.01:
+        return
+    import os
+    import soundfile as sf
+    part = path + ".echo"
+    try:
+        with sf.SoundFile(path) as src:
+            sr = src.samplerate
+            echo = LiveEcho(sr)
+
+            def cook(x):
+                y = echo.process(x, amount, gap_ms)
+                over = np.abs(y) > 0.9                  # soft limit: no clipping
+                return np.where(over, np.sign(y) * (0.9 + 0.1 * np.tanh((np.abs(y) - 0.9) / 0.1)), y)
+
+            with sf.SoundFile(part, "w", sr, 1, subtype="PCM_16", format="WAV") as dst:
+                for block in src.blocks(blocksize=65536, dtype="float32", always_2d=True):
+                    dst.write(cook(block.mean(axis=1)))
+                gap = min(max(float(gap_ms), ECHO_MS_MIN), ECHO_MS_MAX) / 1000.0
+                repeats = np.ceil(np.log(0.03) / np.log(0.75 * min(float(amount), 1.0)))
+                tail = min(max(repeats, 1.0) * gap, 3.0)
+                dst.write(cook(np.zeros(int(sr * tail), dtype=np.float32)))
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+
+
 def apply_array(y, sr, name):
     """The effect chain (not the pitch) over a whole recording, with room for echoes."""
     fx = Effect(name, sr)
     y = np.asarray(y, dtype=np.float32)
     if not fx.steps or not y.size:
         return y
-    tail = int(sr * 1.0) if any(isinstance(s, _Echo) for s in fx.steps) else int(sr * 0.05)
+    tail = int(sr * 1.0) if any(isinstance(s, (_Echo, _Harp)) for s in fx.steps) else int(sr * 0.05)
     x = np.concatenate([y, np.zeros(tail, dtype=np.float32)])
     out = np.concatenate([fx.process(x[i:i + 4096]) for i in range(0, len(x), 4096)])
     loud = np.nonzero(np.abs(out) > 0.004)[0]           # cut the silent part of the tail

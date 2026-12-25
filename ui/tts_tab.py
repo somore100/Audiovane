@@ -14,6 +14,7 @@ import pygame
 import dialogs
 import tempfiles
 from api_backend import _voice_catalog
+import voice_presets
 from appconfig import TTS_ENGINES
 from engines.coqui_xtts import CLONE_PREFIX
 from languages import LANG_XTTS, SPEAKER_MAP, XTTS_LANG_DISPLAY, XTTS_SUPPORTED, disp
@@ -187,6 +188,21 @@ class TTSTabMixin:
         self._btn(bas, "Reset", lambda: self.tts_bass.set(0.0),
                   color=SURFACE, padx=6).pack(side="left", padx=4)
         self._fx_track(self.tts_bass, "bass")
+        ec = tk.Frame(f, bg=CARD); ec.pack(fill="x", padx=2, pady=4)
+        self._label(ec, "Echo:").pack(side="left")
+        self.tts_echo = tk.DoubleVar(value=0.0)
+        ttk.Scale(ec, from_=0.0, to=1.0, orient="horizontal",
+                  variable=self.tts_echo, length=130).pack(side="left", padx=6)
+        self._value_entry(ec, self.tts_echo, 0.0, 1.0, 100.0, "{:.0f}", "%")
+        self._label(ec, "  Gap:").pack(side="left")
+        self.tts_echo_ms = tk.DoubleVar(value=250.0)
+        ttk.Scale(ec, from_=40.0, to=600.0, orient="horizontal",
+                  variable=self.tts_echo_ms, length=130).pack(side="left", padx=6)
+        self._value_entry(ec, self.tts_echo_ms, 40.0, 600.0, 1.0, "{:.0f}", " ms")
+        self._btn(ec, "Reset", lambda: self.tts_echo.set(0.0),
+                  color=SURFACE, padx=6).pack(side="left", padx=4)
+        self._fx_track(self.tts_echo, "echo")
+        self._fx_track(self.tts_echo_ms, "echo_ms")
         self._fx_track(self.tts_speed, "speed")
         self._fx_track(self.tts_pitch, "pitch")
         self._fx_track(self.tts_volume, "volume")
@@ -535,6 +551,16 @@ class TTSTabMixin:
 
     def _render_speech(self, text, sid, out, cancel):
         """Speak `text` into `out` with the tab's effects; returns the effects summary."""
+        fx = self._render_dry(text, sid, out, cancel)
+        vals = getattr(self, "_fx_vals", {})
+        amount = vals.get("echo", 0.0)
+        if amount >= 0.01:              # over the finished file, so repeats cross the pieces
+            voice_presets.apply_echo(out, amount, vals.get("echo_ms", 250.0))
+            fx = f"{fx}, echo {amount * 100:.0f}%"
+        return fx
+
+    def _render_dry(self, text, sid, out, cancel):
+        """Everything but the echo."""
         snap = self._tts_snapshot(sid)
         if self._curves.get("on"):
             # curves are placed on a timeline built sentence by sentence;

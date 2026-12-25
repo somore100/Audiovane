@@ -14,7 +14,8 @@ SPEECH, FILE = "speech", "file"
 ENGINES = {"Kokoro": "kokoro", "VCTK": "vctk", "XTTS-v2": "xtts"}
 
 _FIELDS = {"name": "", "type": SPEECH, "text": "", "engine": "kokoro", "voice": "",
-           "path": "", "preset": voice_presets.NONE, "pitch": 0.0, "speed": 1.0, "bass": 0.0}
+           "path": "", "preset": voice_presets.NONE, "pitch": 0.0, "speed": 1.0, "bass": 0.0,
+           "echo": 0.0, "echo_ms": 250.0}
 
 
 def new_pad(**values):
@@ -33,6 +34,8 @@ def new_pad(**values):
     pad["pitch"] = min(max(pad["pitch"], -12.0), 12.0)
     pad["speed"] = min(max(pad["speed"], 0.5), 2.0)
     pad["bass"] = min(max(pad["bass"], -12.0), 12.0)
+    pad["echo"] = min(max(pad["echo"], 0.0), 1.0)
+    pad["echo_ms"] = min(max(pad["echo_ms"], voice_presets.ECHO_MS_MIN), voice_presets.ECHO_MS_MAX)
     if pad["type"] not in (SPEECH, FILE):
         pad["type"] = SPEECH
     if pad["preset"] not in voice_presets.PRESETS:
@@ -116,6 +119,7 @@ def render(pad, cache_dir, synth):
         if abs(pad["bass"]) >= 0.05:            # after the preset, which may cut the lows
             import audio_fx
             audio_fx.apply_bass(part, pad["bass"])
+        voice_presets.apply_echo(part, pad["echo"], pad["echo_ms"])
         os.replace(part, out)
     finally:
         if os.path.exists(part):

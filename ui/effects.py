@@ -8,8 +8,9 @@ class EffectsMixin:
         it safely (calling .get() on a Tk variable off the main thread isn't)."""
         vals = self.__dict__.setdefault(
             "_fx_vals",
-            {"speed": 1.0, "pitch": 0.0, "volume": 1.0, "depth": 0.0, "bass": 0.0,
-             "vc_speed": 1.0, "vc_pitch": 0.0, "vc_depth": 0.0, "vc_bass": 0.0})
+            {"speed": 1.0, "pitch": 0.0, "volume": 1.0, "depth": 0.0, "bass": 0.0, "echo": 0.0, "echo_ms": 250.0,
+             "vc_speed": 1.0, "vc_pitch": 0.0, "vc_depth": 0.0, "vc_bass": 0.0,
+             "vc_echo": 0.0, "vc_echo_ms": 250.0})
         def _upd(*_):
             try:
                 vals[key] = float(var.get())

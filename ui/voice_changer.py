@@ -105,6 +105,21 @@ class VoiceChangerMixin:
         self._btn(bc, "Reset", lambda: self.vc_bass.set(0.0),
                   color=SURFACE, padx=6).pack(side="left", padx=4)
         self._fx_track(self.vc_bass, "vc_bass")
+        ec = tk.Frame(f, bg=CARD); ec.pack(fill="x", padx=2, pady=3)
+        self._label(ec, "Echo:").pack(side="left")
+        self.vc_echo = tk.DoubleVar(value=0.0)
+        ttk.Scale(ec, from_=0.0, to=1.0, orient="horizontal",
+                  variable=self.vc_echo, length=130).pack(side="left", padx=6)
+        self._value_entry(ec, self.vc_echo, 0.0, 1.0, 100.0, "{:.0f}", "%")
+        self._label(ec, "  Gap:").pack(side="left")
+        self.vc_echo_ms = tk.DoubleVar(value=250.0)
+        ttk.Scale(ec, from_=40.0, to=600.0, orient="horizontal",
+                  variable=self.vc_echo_ms, length=130).pack(side="left", padx=6)
+        self._value_entry(ec, self.vc_echo_ms, 40.0, 600.0, 1.0, "{:.0f}", " ms")
+        self._btn(ec, "Reset", lambda: self.vc_echo.set(0.0),
+                  color=SURFACE, padx=6).pack(side="left", padx=4)
+        self._fx_track(self.vc_echo, "vc_echo")
+        self._fx_track(self.vc_echo_ms, "vc_echo_ms")
         self._fx_track(self.vc_speed, "vc_speed")
         self._fx_track(self.vc_pitch, "vc_pitch")
         self._fx_track(self.vc_depth, "vc_depth")
@@ -477,6 +492,7 @@ class VoiceChangerMixin:
                 fx = voice_presets.Effect(self._vc_preset, rate)
                 import audio_fx
                 bass = audio_fx.Bass(rate)
+                echo = voice_presets.LiveEcho(rate)
                 while alive():
                     data = source.stream.read(chunk)
                     x = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
@@ -486,7 +502,9 @@ class VoiceChangerMixin:
                         fx = voice_presets.Effect(self._vc_preset, rate)
                         shown = None
                     y = fx.process(y)
-                    y = bass.process(y, getattr(self, "_fx_vals", {}).get("vc_bass", 0.0))
+                    vals = getattr(self, "_fx_vals", {})
+                    y = bass.process(y, vals.get("vc_bass", 0.0))
+                    y = echo.process(y, vals.get("vc_echo", 0.0), vals.get("vc_echo_ms", 250.0))
                     a = np.abs(y)                          # soft limiter above 0.8
                     y = np.where(a > 0.8, np.sign(y) * (0.8 + 0.2 * np.tanh((a - 0.8) / 0.2)), y)
                     pcm = (y * 32767.0).astype(np.int16).tobytes()
@@ -653,6 +671,8 @@ class VoiceChangerMixin:
                                                        None, "vc_depth")
                                     voice_presets.apply_file(fp.name, self._vc_preset)
                                     audio_fx.apply_bass(fp.name, self._fx_vals.get("vc_bass", 0.0))
+                                    voice_presets.apply_echo(fp.name, self._fx_vals.get("vc_echo", 0.0),
+                                                             self._fx_vals.get("vc_echo_ms", 250.0))
                                 except Exception:
                                     try: os.remove(fp.name)
                                     except OSError: pass

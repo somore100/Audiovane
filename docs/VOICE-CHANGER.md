@@ -29,6 +29,8 @@ Voice cloning (XTTS-v2 from a reference recording) is a text-to-speech feature. 
 
 **Bass** turns the low tones up or down (up to 12 dB). The Text-to-Speech panel and each soundboard button have it too. It is different from **Depth**, which changes how big the voice sounds.
 
+**Echo** repeats the voice (**Gap** sets the time between repeats). Each repeat is quieter, unlike the howl you get when speakers feed back into the microphone. The *Harp (ringing)* preset gives a singing tone that dies away.
+
 The **Soundboard** panel has buttons that each speak a phrase or play your own WAV, MP3, OGG or FLAC file, with its own voice, preset, pitch and speed. Right-click a button to change or remove it. To talk and play sounds in the same call, run the voice changer (Pitch only) and pick `Audiovane_Mic` as the microphone in the call app.
 
 ## Virtual microphone

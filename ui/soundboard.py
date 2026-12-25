@@ -332,10 +332,14 @@ class SoundboardMixin:
         pitch = tk.DoubleVar(value=pad["pitch"])
         speed = tk.DoubleVar(value=pad["speed"])
         bass = tk.DoubleVar(value=pad["bass"])
+        echo = tk.DoubleVar(value=pad["echo"])
+        echo_ms = tk.DoubleVar(value=pad["echo_ms"])
         for label, var, lo, hi, scale, fmt, unit in (
                 ("Pitch:", pitch, -12.0, 12.0, 1.0, "{:+.1f}", " st"),
                 ("Speed:", speed, 0.5, 2.0, 100.0, "{:.0f}", "%"),
-                ("Bass:", bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB")):
+                ("Bass:", bass, -12.0, 12.0, 1.0, "{:+.0f}", " dB"),
+                ("Echo:", echo, 0.0, 1.0, 100.0, "{:.0f}", "%"),
+                ("Echo gap:", echo_ms, 40.0, 600.0, 1.0, "{:.0f}", " ms")):
             r = row(); self._label(r, label).pack(side="left")
             ttk.Scale(r, from_=lo, to=hi, orient="horizontal", variable=var,
                       length=200).pack(side="left", padx=6)
@@ -350,7 +354,8 @@ class SoundboardMixin:
                 engine=soundboard.ENGINES[engine.get()], voice=voices.get(voice.get(), ""),
                 path=path.get().strip(), preset=preset.get(),
                 pitch=round(pitch.get(), 1), speed=round(speed.get(), 2),
-                bass=float(round(bass.get())))
+                bass=float(round(bass.get())),
+                echo=round(echo.get(), 2), echo_ms=float(round(echo_ms.get())))
 
         def save():
             new = collect()
