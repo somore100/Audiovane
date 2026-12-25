@@ -153,6 +153,20 @@ def split_sentences(text, limit=260):
     return units
 
 
+def speech_chunks(text, limit=200):
+    """Cut a long text into pieces of whole sentences, about `limit` characters each,
+    so that it can be spoken piece by piece with progress and a way to stop."""
+    chunks = []
+    for unit in split_sentences(text):
+        if chunks and len(chunks[-1]) + 1 + len(unit) <= limit:
+            # a line without end punctuation stays on its own line, so it still gets a pause
+            sep = " " if chunks[-1][-1] in ".!?,;:\u3002\uff01\uff1f" else "\n"
+            chunks[-1] += sep + unit
+        else:
+            chunks.append(unit)
+    return chunks
+
+
 def stitch(parts, sr, gap_s=0.18):
     """Join audio pieces with a short silence. Returns (audio, [(t0, t1)])
     where (t0, t1) is each piece's span in seconds."""
@@ -259,7 +273,46 @@ def formant_shift(y, sr, semitones, n_fft=2048, hop=512):
     return (y2 * min(max(r_in / r_out, 0.25), 4.0)).astype(np.float32)
 
 
-def apply_fx(path, speed=1.0, pitch=0.0, curves=None, volume=1.0, depth=0.0):
+BASS_MIN, BASS_MAX = -12.0, 12.0
+BASS_HZ = 200.0
+
+
+class Bass:
+    """Low-shelf filter: turns what is below about 200 Hz up or down by some dB.
+    Keeps its state between blocks, so it works on live audio too."""
+    def __init__(self, sr):
+        self.sr = float(sr)
+        self.zi = np.zeros(2)
+
+    def process(self, block, db):
+        db = min(max(float(db), BASS_MIN), BASS_MAX)
+        if abs(db) < 0.05:
+            self.zi[:] = 0.0
+            return block
+        from scipy.signal import lfilter
+        A = 10.0 ** (db / 40.0)
+        w = 2.0 * np.pi * BASS_HZ / self.sr
+        c, k = np.cos(w), 2.0 * np.sqrt(A) * np.sin(w) / np.sqrt(2.0)
+        b = [A * ((A + 1) - (A - 1) * c + k), 2 * A * ((A - 1) - (A + 1) * c),
+             A * ((A + 1) - (A - 1) * c - k)]
+        a = [(A + 1) + (A - 1) * c + k, -2 * ((A - 1) + (A + 1) * c),
+             (A + 1) + (A - 1) * c - k]
+        y, self.zi = lfilter(b, a, np.asarray(block, dtype=np.float64), zi=self.zi)
+        return y.astype(np.float32)
+
+
+def apply_bass(path, db):
+    """Rewrite the WAV at `path` with the bass turned up or down."""
+    if abs(float(db)) < 0.05:
+        return
+    import soundfile as sf
+    y, sr = sf.read(path, dtype="float32", always_2d=True)
+    y = Bass(sr).process(y.mean(axis=1), db)
+    peak = float(np.max(np.abs(y))) if y.size else 0.0
+    sf.write(path, y * (0.98 / peak) if peak > 0.98 else y, sr, subtype="PCM_16")
+
+
+def apply_fx(path, speed=1.0, pitch=0.0, curves=None, volume=1.0, depth=0.0, bass=0.0):
     """Rewrite the WAV at `path`. Returns True if the file was modified."""
     speed = float(speed)
     pitch = float(pitch)
@@ -273,7 +326,8 @@ def apply_fx(path, speed=1.0, pitch=0.0, curves=None, volume=1.0, depth=0.0):
     do_pitch = abs(pitch) >= 0.05
     do_vol = abs(volume - 1.0) >= 0.01
     do_depth = abs(depth) >= 0.05
-    if not (tp_curves or vol_curve or do_speed or do_pitch or do_vol or do_depth):
+    do_bass = abs(float(bass)) >= 0.05
+    if not (tp_curves or vol_curve or do_speed or do_pitch or do_vol or do_depth or do_bass):
         return False
 
     import librosa
@@ -295,8 +349,10 @@ def apply_fx(path, speed=1.0, pitch=0.0, curves=None, volume=1.0, depth=0.0):
         if do_speed:
             y = librosa.effects.time_stretch(y, rate=speed)
 
-    if do_depth:                         # last: moves formants, keeps pitch
+    if do_depth:                         # moves formants, keeps pitch
         y = formant_shift(y, sr, depth)
+    if do_bass:
+        y = Bass(sr).process(y, bass)
     peak = float(np.max(np.abs(y))) if y.size else 0.0
     if vol_curve or do_vol:              # boosted: limit, don't rescale
         y = np.clip(_soft_limit(y), -1.0, 1.0)

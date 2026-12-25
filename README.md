@@ -18,6 +18,7 @@ Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, sp
 | Voice cloning (XTTS-v2, from a reference recording) | Experimental, slow on CPU, non-commercial model license | Local |
 | Live voice changer, TTS pipeline | Available | Local |
 | Live Pitch shifting | Available | Local |
+| Voice presets and soundboard | Available | Local |
 | Neural voice conversion (RVC-style) | Not implemented | n/a |
 | Recorded-audio voice conversion | Not implemented | n/a |
 | Captions (SRT / VTT, word timing) | Available | Local (needs ffmpeg) |
@@ -72,12 +73,15 @@ Shape the result after it is generated:
 
 * **TTS pipeline:** your microphone is transcribed and re-spoken in the voice you choose (Kokoro, VCTK or XTTS), with its own "spoken language" setting or Whisper auto-detect. This regenerates the speech: it is not neural voice conversion and does not keep your own timing or tone. Details: [docs/VOICE-CHANGER.md](docs/VOICE-CHANGER.md)
 * **Live Pitch:** instant pitch shifting with very low delay
+* **Voice presets:** Titan, Titanic ship horn, 1912 radio, robot, chipmunk, telephone, cave and more, in both modes
+* **Soundboard:** your own buttons that speak a phrase or play a sound file, with a preset each
 * Optional **virtual microphone** so call and chat apps can hear it (Linux, via PipeWire / PulseAudio)
 * Echo protection while your own speakers are on
 
 ### 🧰 Quality of life
 
-* **Models & Setup** panel: download, verify and uninstall models from inside the app
+* One page per tool, picked from a sidebar
+* **Models & Setup** page: download, verify and uninstall models from inside the app
 * **Search-as-you-type** drop-downs for every long list (languages, voices, microphones)
 * Your choices are **remembered between launches**
 * Dark theme
@@ -187,12 +191,18 @@ On Windows run the same `--selftest` flag from a terminal; on macOS use `"/Appli
 
 | File | Purpose |
 |---|---|
-| `main.py` | The application and its interface |
+| `main.py` | Entry point: startup checks and the window that puts the panels together |
+| `ui/` | The window, one module per tab or panel (`widgets.py` holds the shared building blocks) |
+| `theme.py` | The colours |
+| `api_backend.py` | What the Local API runs, in the window and in the background engine |
+| `speech_models.py`, `mic_input.py`, `virtual_mic.py` | Speech-to-text models, microphone and virtual-microphone handling |
+| `appconfig.py`, `prefs.py`, `languages.py` | Model paths and engine list, saved preferences, language and voice tables |
 | `engines/` | The TTS engines (Kokoro, VCTK, XTTS-v2), model paths and downloads |
 | `audio_fx.py` | Speed, pitch, volume and depth processing, curve maths |
 | `curve_editor.py` | The curve editor window |
 | `voice_finder.py` | Voice measurements and the "find a voice by traits" window |
 | `live_pitch.py` | Real-time pitch shifter for the voice changer |
+| `voice_presets.py`, `soundboard.py` | Voice preset effects and the soundboard's buttons |
 | `subtitles.py` | Caption generation (SRT / VTT) |
 | `*.spec`, `build_appimage.sh`, `installer_public.iss` | Packaging for the three platforms |
 | `THIRD_PARTY_LICENSES.md` | Licenses of everything the app uses |

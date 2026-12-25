@@ -178,12 +178,14 @@ class Report:
         return sum(1 for r in self.rows if r[1] == "FAIL")
 
 
-def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whisper=None):
+def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whisper=None,
+        release=None):
     """Runs every check, reporting each line through `out`. Returns 0 (all passed) or 1.
 
     full adds every voice engine, file import and captions; reinstall lists models to
     download afresh. `whisper` returns an already loaded model (the window passes its
-    own, so it is not loaded twice)."""
+    own, so it is not loaded twice); `release` lets that copy go again before the
+    download checks, which need the memory."""
     rep, ctx = Report(out), {}
     out(f"Audiovane {version.FULL} self-test  ->  {M.api_base()}")
 
@@ -338,11 +340,9 @@ def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whi
         return f"{len(w)} words, {w[0]['start']:.2f}s to {w[-1]['end']:.2f}s"
     rep.check("word timestamps", word_times)
 
-    if full or reinstall:
+    if full:
         import selftest_full
-        if full:
-            selftest_full.full_checks(rep, ctx, models_dir, whisper)
-        selftest_full.download_checks(rep, reinstall, out)
+        selftest_full.full_checks(rep, ctx, models_dir, whisper)
 
     if with_mcp:
         def mcp():
@@ -390,6 +390,12 @@ def run(with_mcp=True, out=print, full=False, reinstall=(), models_dir=None, whi
     rep.check("background engine: runs without a window, refuses a twin, stops", engine_lifecycle)
     if ctx.get("started") and autostart.headless_probe():     # never leave our own engine behind
         autostart.headless_stop()
+
+    if reinstall:           # last, with the engine stopped: each download loads another model
+        import selftest_full
+        if release:
+            release()
+        selftest_full.download_checks(rep, reinstall, out)
 
     n, bad = len(rep.rows), rep.failed
     skipped = sum(1 for r in rep.rows if r[1] == "SKIP")
