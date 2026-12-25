@@ -18,6 +18,7 @@ Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, sp
 | Voice cloning (XTTS-v2, from a reference recording) | Experimental, slow on CPU, non-commercial model license | Local |
 | Live voice changer, TTS pipeline | Available | Local |
 | Live Pitch shifting | Available | Local |
+| Voice presets and soundboard | Available | Local |
 | Neural voice conversion (RVC-style) | Not implemented | n/a |
 | Recorded-audio voice conversion | Not implemented | n/a |
 | Captions (SRT / VTT, word timing) | Available | Local (needs ffmpeg) |
@@ -72,6 +73,8 @@ Shape the result after it is generated:
 
 * **TTS pipeline:** your microphone is transcribed and re-spoken in the voice you choose (Kokoro, VCTK or XTTS), with its own "spoken language" setting or Whisper auto-detect. This regenerates the speech: it is not neural voice conversion and does not keep your own timing or tone. Details: [docs/VOICE-CHANGER.md](docs/VOICE-CHANGER.md)
 * **Live Pitch:** instant pitch shifting with very low delay
+* **Voice presets:** Titan, 1912 radio, robot, chipmunk, telephone, cave and more, in both modes
+* **Soundboard:** your own buttons that speak a phrase or play a sound file, with a preset each
 * Optional **virtual microphone** so call and chat apps can hear it (Linux, via PipeWire / PulseAudio)
 * Echo protection while your own speakers are on
 
@@ -198,6 +201,7 @@ On Windows run the same `--selftest` flag from a terminal; on macOS use `"/Appli
 | `curve_editor.py` | The curve editor window |
 | `voice_finder.py` | Voice measurements and the "find a voice by traits" window |
 | `live_pitch.py` | Real-time pitch shifter for the voice changer |
+| `voice_presets.py`, `soundboard.py` | Voice preset effects and the soundboard's buttons |
 | `subtitles.py` | Caption generation (SRT / VTT) |
 | `*.spec`, `build_appimage.sh`, `installer_public.iss` | Packaging for the three platforms |
 | `THIRD_PARTY_LICENSES.md` | Licenses of everything the app uses |

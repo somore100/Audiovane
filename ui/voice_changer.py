@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 import pygame
 import speech_recognition as sr
 
+import voice_presets
 from appconfig import TTS_ENGINES, VOSK_MODEL_DIR
 from languages import (LANG_DISPLAY, LANG_VOSK, LANG_WHISPER, LANG_XTTS, SPEAKER_MAP,
                        XTTS_SUPPORTED)
@@ -55,6 +56,18 @@ class VoiceChangerMixin:
                  font=("Segoe UI",8,"bold")).pack(side="left")
         self._label(info, "  Real-time voice conversion using TTS pipeline",
                     fg=FG_DIM, font=("Segoe UI",8)).pack(side="left")
+
+        # Voice preset: sets the pitch below and adds its effects (both modes)
+        ps = tk.Frame(f, bg=CARD); ps.pack(fill="x", padx=2, pady=3)
+        self._label(ps, "Voice preset:").pack(side="left")
+        saved = _prefs_load().get("vc_preset")
+        self._vc_preset = saved if saved in voice_presets.PRESETS else voice_presets.NONE
+        self.vc_preset_var = tk.StringVar(value=self._vc_preset)
+        preset_box = ttk.Combobox(ps, textvariable=self.vc_preset_var, state="readonly",
+                                  values=voice_presets.PRESET_NAMES, width=24,
+                                  font=("Segoe UI",9))
+        preset_box.pack(side="left", padx=6)
+        preset_box.bind("<<ComboboxSelected>>", self._vc_preset_changed)
 
         # Pitch control
         pc = tk.Frame(f, bg=CARD); pc.pack(fill="x", padx=2, pady=3)
@@ -181,6 +194,11 @@ class VoiceChangerMixin:
         if self._vc_running:            # the running loop only knows the old mode: restart it
             self._vc_stop()
             self.root.after(300, self._vc_start)     # after the old loop has let the mic go
+
+    def _vc_preset_changed(self, _event=None):
+        self._vc_preset = self.vc_preset_var.get()      # read by the running loop
+        self.vc_pitch.set(voice_presets.preset_pitch(self._vc_preset))
+        _prefs_set("vc_preset", self._vc_preset)
 
     def _vc_start(self):
         if self._vc_running: return
@@ -447,11 +465,16 @@ class VoiceChangerMixin:
                       f"playback={cfg['playback']} latency~{shifter.latency_samples / rate * 1000:.0f}ms",
                       flush=True)
                 shown = None
+                fx = voice_presets.Effect(self._vc_preset, rate)
                 while alive():
                     data = source.stream.read(chunk)
                     x = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
                     semis = float(getattr(self, "_fx_vals", {}).get("vc_pitch", 0.0))
                     y = shifter.process(x, 2.0 ** (semis / 12.0))
+                    if fx.name != self._vc_preset:          # picked another while running
+                        fx = voice_presets.Effect(self._vc_preset, rate)
+                        shown = None
+                    y = fx.process(y)
                     a = np.abs(y)                          # soft limiter above 0.8
                     y = np.where(a > 0.8, np.sign(y) * (0.8 + 0.2 * np.tanh((a - 0.8) / 0.2)), y)
                     pcm = (y * 32767.0).astype(np.int16).tobytes()
@@ -462,8 +485,9 @@ class VoiceChangerMixin:
                         p.stdin.flush()
                     if shown is None or abs(semis - shown) >= 0.1:
                         shown = semis
-                        self.root.after(0, lambda s=semis: self._vc_status.config(
-                            text=f"Live pitch: {s:+.1f} semitones", fg=GREEN))
+                        extra = "" if fx.name == voice_presets.NONE else f", {fx.name}"
+                        self.root.after(0, lambda s=semis, e=extra: self._vc_status.config(
+                            text=f"Live pitch: {s:+.1f} semitones{e}", fg=GREEN))
         except Exception as e:
             print(f"[AVS] live pitch error: {e!r}", flush=True)
             if alive():
@@ -615,6 +639,7 @@ class VoiceChangerMixin:
                                     self._vc_synth(cfg, u, fp.name)
                                     self._apply_tts_fx(fp.name, "vc_speed", "vc_pitch",
                                                        None, "vc_depth")
+                                    voice_presets.apply_file(fp.name, self._vc_preset)
                                 except Exception:
                                     try: os.remove(fp.name)
                                     except OSError: pass

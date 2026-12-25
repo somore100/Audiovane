@@ -146,6 +146,7 @@ from ui.effects import EffectsMixin
 from ui.microphone import MicMixin
 from ui.models_panel import ModelsPanelMixin
 from ui.settings import SettingsMixin
+from ui.soundboard import SoundboardMixin
 from ui.stt_tab import STTTabMixin
 from ui.translator_tab import TranslatorTabMixin
 from ui.tts_tab import TTSTabMixin
@@ -169,7 +170,7 @@ FEEDBACK_ENDPOINT = os.environ.get(
 # ──────────────────────────────────────────────────────────────
 class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixin,
             VoskPanelMixin, TTSTabMixin, STTTabMixin, CaptionsTabMixin, TranslatorTabMixin,
-            VoiceChangerMixin, VirtualMicMixin, ApiPanelMixin):
+            VoiceChangerMixin, SoundboardMixin, VirtualMicMixin, ApiPanelMixin):
     def __init__(self, root):
         self.root = root
         root.title("Audiovane")
@@ -223,6 +224,7 @@ class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixi
         self._build_captions_frame()
         self._build_translator_frame()
         self._build_voice_changer_frame()
+        self._build_soundboard_frame()
         self._build_api_frame()
         self._build_footer()
         try:
@@ -249,6 +251,7 @@ class AIApp(WidgetsMixin, SettingsMixin, MicMixin, EffectsMixin, ModelsPanelMixi
             self._api_stop()
         except Exception:
             pass
+        self._sb_close()
         self._vmic_destroy()
         self.root.destroy()
 

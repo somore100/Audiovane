@@ -23,6 +23,12 @@ Voice cloning (XTTS-v2 from a reference recording) is a text-to-speech feature. 
 
 **Echo protection** (TTS pipeline): speech the microphone picks up while the app's own voice is playing is discarded, so the app does not transcribe itself. This applies even with headphones, so wait for the voice to finish before you speak the next phrase. Phrases spoken over it are lost.
 
+## Voice presets and the soundboard
+
+**Voice preset** sets the pitch and adds effects (echo, radio band, robot tone and so on). It works in both modes and can be changed while the voice changer runs. These are effects, not imitations of a real person.
+
+The **Soundboard** panel has buttons that each speak a phrase or play your own WAV, MP3, OGG or FLAC file, with its own voice, preset, pitch and speed. Right-click a button to change or remove it. To talk and play sounds in the same call, run the voice changer (Pitch only) and pick `Audiovane_Mic` as the microphone in the call app.
+
 ## Virtual microphone
 
 * **Linux:** created automatically with `pactl` (module-null-sink and module-remap-source, PipeWire or PulseAudio). You need the `pactl` and `paplay` tools: `pulseaudio-utils` on Fedora and Debian/Ubuntu. The device shows up as a microphone in call and chat apps.
