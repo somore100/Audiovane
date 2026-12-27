@@ -1,0 +1,194 @@
+"""Qwen3-TTS engine: nine preset voices that follow a spoken-style instruction
+("furious, shouting", "whisper, sarcastic").
+
+Optional. It needs the packages in requirements-qwen3.txt and a ~4.5 GB model
+that is only downloaded when asked for in Models & Setup. An NVIDIA GPU is
+strongly recommended: on the CPU it works but is very slow.
+"""
+import importlib.metadata
+import importlib.util
+import os
+import shutil
+import urllib.request
+import wave
+
+import numpy as np
+
+import delivery
+from .base import EngineSpec
+from .kokoro import split_text
+
+MODEL_REPO = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+REVISION = "0c0e3051f131929182e2c023b9537f8b1c68adfe"   # pinned: the sizes below are its files
+_FILES = {                       # name: size in bytes
+    "config.json": 4908,
+    "generation_config.json": 245,
+    "merges.txt": 1671839,
+    "model.safetensors": 3833402552,
+    "preprocessor_config.json": 127,
+    "speech_tokenizer/config.json": 2336,
+    "speech_tokenizer/configuration.json": 76,
+    "speech_tokenizer/model.safetensors": 682293092,
+    "speech_tokenizer/preprocessor_config.json": 234,
+    "tokenizer_config.json": 7344,
+    "vocab.json": 2776833,
+}
+
+# name: (gender, description) - from the model card. The first one is the default.
+SPEAKERS = {
+    "Ryan": ("M", "English male, dynamic, strong rhythm"),
+    "Aiden": ("M", "American male, sunny, clear"),
+    "Vivian": ("F", "Chinese female, bright, a bit edgy"),
+    "Serena": ("F", "Chinese female, warm, gentle"),
+    "Uncle_Fu": ("M", "Chinese male, older, low and mellow"),
+    "Dylan": ("M", "Beijing male, youthful, clear"),
+    "Eric": ("M", "Chengdu male, lively, husky"),
+    "Ono_Anna": ("F", "Japanese female, playful, light"),
+    "Sohee": ("F", "Korean female, warm, emotional"),
+}
+DEFAULT_VOICE = "Ryan"
+
+LANGUAGES = {"en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
+             "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
+             "pt": "Portuguese", "ru": "Russian"}
+
+SETUP_HELP = ("In the app's folder, with its Python environment active, run:\n\n"
+              "pip install -r requirements-qwen3.txt\n"
+              "pip install --no-deps qwen-tts==0.1.1\n\n"
+              "Then restart Audiovane.")
+
+_instance = None
+
+
+def problem():
+    """Why this installation cannot run Qwen3-TTS, or None. Cheap: imports nothing heavy."""
+    if importlib.util.find_spec("qwen_tts") is None:
+        return "The qwen-tts package is not installed."
+    try:
+        version = importlib.metadata.version("transformers")
+        major, minor, patch = (int(p) for p in version.split("+")[0].split(".")[:3])
+    except (importlib.metadata.PackageNotFoundError, ValueError):
+        return "The transformers package is missing or has an unknown version."
+    if not (4, 57, 3) <= (major, minor, patch) < (5, 0, 0):
+        return f"transformers {version} is installed; Qwen3-TTS needs 4.57.3."
+    return None
+
+
+def _size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return -1
+
+
+def files_present(folder):
+    return all(_size(os.path.join(folder, n)) == s for n, s in _FILES.items())
+
+
+def _fetch(url, dest, size, progress):
+    """Download url to dest, carrying on from a partial file if there is one."""
+    tmp = dest + ".part"
+    have = max(_size(tmp), 0)
+    if have > size:
+        os.remove(tmp)
+        have = 0
+    if have < size:
+        headers = {"User-Agent": "Audiovane"}
+        if have:
+            headers["Range"] = f"bytes={have}-"
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+            if r.status != 206:          # the server sent the whole file again
+                have = 0
+            with open(tmp, "ab" if have else "wb") as f:
+                while True:
+                    block = r.read(256 * 1024)
+                    if not block:
+                        break
+                    f.write(block)
+                    have += len(block)
+                    progress(have)
+    if have != size:
+        if have > size:
+            os.remove(tmp)
+        raise RuntimeError(f"{os.path.basename(dest)}: download incomplete ({have} of {size} bytes)")
+    os.replace(tmp, dest)       # only a finished file gets the real name
+
+
+def build(models_base):
+    folder = os.path.join(models_base, "qwen3")
+
+    def is_installed():
+        return files_present(folder) and problem() is None
+
+    def download(progress_cb=None):
+        os.makedirs(folder, exist_ok=True)
+        total = sum(_FILES.values())
+        wanted = {n: s for n, s in _FILES.items() if _size(os.path.join(folder, n)) != s}
+        missing = sum(s - max(_size(os.path.join(folder, n) + ".part"), 0) for n, s in wanted.items())
+        free = shutil.disk_usage(folder).free
+        if missing > free:
+            raise RuntimeError(f"Not enough disk space: {missing / 1e9:.1f} GB needed, "
+                               f"{free / 1e9:.1f} GB free")
+        done = total - sum(wanted.values())
+        for name, size in wanted.items():
+            dest = os.path.join(folder, name)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            _fetch(f"https://huggingface.co/{MODEL_REPO}/resolve/{REVISION}/{name}", dest, size,
+                   lambda got, before=done: progress_cb and progress_cb(before + got, total))
+            done += size
+
+    def _get():
+        global _instance
+        if _instance is None:
+            why = problem()
+            if why:
+                raise RuntimeError(f"{why} {SETUP_HELP}")
+            if not files_present(folder):
+                raise RuntimeError("Qwen3-TTS is not downloaded. Get it in Models & Setup.")
+            import torch
+            from qwen_tts import Qwen3TTSModel
+            gpu = torch.cuda.is_available()
+            print(f"[AVS] loading Qwen3-TTS on the {'GPU' if gpu else 'CPU (slow)'}")
+            _instance = Qwen3TTSModel.from_pretrained(
+                folder, device_map="cuda:0" if gpu else "cpu",
+                dtype=torch.bfloat16 if gpu else torch.float32)
+        return _instance
+
+    def list_voices():
+        return list(SPEAKERS) if is_installed() else []
+
+    def synthesize(text, voice, out_path, language=None, style=None):
+        text = delivery.strip_marks(text).strip()   # *stress* and ~ are Kokoro's
+        if not any(c.isalnum() for c in text):
+            raise ValueError("Nothing to speak.")
+        model = _get()
+        pieces, rate = [], None
+        for chunk in split_text(text, limit=400):
+            wavs, rate = model.generate_custom_voice(
+                text=chunk, speaker=voice or DEFAULT_VOICE,
+                language=LANGUAGES.get(language, "Auto"),
+                instruct=(style or "").strip() or None)
+            pieces += [np.asarray(wavs[0], dtype=np.float32), np.zeros(int(rate * 0.12), dtype=np.float32)]
+        if not pieces:
+            raise ValueError("Nothing to speak.")
+        pcm = (np.clip(np.concatenate(pieces[:-1]), -1.0, 1.0) * 32767).astype("<i2")
+        with wave.open(out_path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(int(rate))
+            w.writeframes(pcm.tobytes())
+
+    return EngineSpec(
+        key="qwen3",
+        display_name="Qwen3-TTS voices",
+        approx_size="~4.5 GB",
+        description="Acted speech, needs a GPU",
+        license="Apache 2.0",
+        optional=True,
+        problem=problem,
+        setup_help=SETUP_HELP,
+        is_installed=is_installed,
+        download=download,
+        list_voices=list_voices,
+        synthesize=synthesize,
+    )

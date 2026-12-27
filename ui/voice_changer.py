@@ -295,6 +295,9 @@ class VoiceChangerMixin:
                 voice = self.get_selected_speaker_id()
             elif key == "kokoro":
                 voice = self._kokoro_voice_arg()
+            elif key == "qwen3":
+                voice = self._qwen_voice_arg()
+                cfg["qwen"] = self._qwen_extra()
             else:
                 voice = self._xtts_voice_arg()
         elif tts.startswith("VCTK"):
@@ -497,6 +500,9 @@ class VoiceChangerMixin:
             TTS_ENGINES["vctk"].synthesize(text, cfg["voice"], out)
         elif cfg["tts"] == "kokoro":
             TTS_ENGINES["kokoro"].synthesize(text, cfg["voice"], out)
+        elif cfg["tts"] == "qwen3":
+            lang, style = cfg["qwen"]
+            TTS_ENGINES["qwen3"].synthesize(text, cfg["voice"], out, lang, style=style)
         else:
             TTS_ENGINES["xtts"].synthesize(text, cfg["voice"], out, cfg["xtts_lang"])
 

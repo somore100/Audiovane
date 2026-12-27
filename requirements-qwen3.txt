@@ -1,0 +1,16 @@
+# Optional: the Qwen3-TTS voices (acted speech that follows a written instruction).
+# Install requirements.txt first, then, in the same environment:
+#
+#   pip install -r requirements-qwen3.txt
+#   pip install --no-deps qwen-tts==0.1.1
+#
+# (--no-deps leaves out gradio, which only qwen-tts's own demo page uses.)
+# This moves transformers to 4.57.3 and coqui-tts (which VCTK and XTTS run on)
+# to a release that accepts it. FFmpeg's shared libraries must be installed.
+# To go back:  pip install -r requirements.txt "coqui-tts[codec,languages]<0.27.3"
+transformers==4.57.3
+coqui-tts[codec,languages]>=0.27.3
+torchcodec==0.10.*          # 0.11 and later need a newer torch than 2.10
+accelerate==1.12.0
+einops
+sox

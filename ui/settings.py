@@ -7,6 +7,7 @@ from languages import LANG_DISPLAY, LANG_TR_DISPLAY, LANG_TR_FROM_DISPLAY, XTTS_
 from prefs import _settings_path
 from speech_models import (FASTER_WHISPER_AVAILABLE, VOSK_AVAILABLE, WHISPER_AVAILABLE,
                            _VC_FW)
+from ui.tts_tab import QWEN_LANG_DISPLAY
 from ui.voice_changer import _VC_AUTO_LANG, _VC_SAME_LANG, _VC_SAME_STT, _VC_SAME_TTS
 from virtual_mic import _vmic_available
 
@@ -15,10 +16,14 @@ class SettingsMixin:
     _SETTING_VARS = [
         ("tts_engine", "tts_engine"), ("xtts_lang", "xtts_lang_var"),
         ("xtts_voice", "xtts_speaker_var"), ("kokoro_voice", "kokoro_voice_var"),
+        ("qwen_voice", "qwen_voice_var"), ("qwen_lang", "qwen_lang_var"),
+        ("qwen_style", "qwen_style_var"),
         ("speed", "tts_speed"), ("pitch", "tts_pitch"), ("volume", "tts_volume"),
         ("depth", "tts_depth"), ("vc_depth", "vc_depth"),
         ("bass", "tts_bass"), ("vc_bass", "vc_bass"),
-        ("echo", "tts_echo"), ("echo_ms", "tts_echo_ms"),
+        ("echo", "tts_echo"), ("echo_ms", "tts_echo_ms"), ("expr", "tts_expr"),
+        ("expr_tone", "tts_expr_tone"), ("expr_loud", "tts_expr_loud"),
+        ("expr_pace", "tts_expr_pace"), ("expr_auto", "tts_expr_auto"),
         ("vc_echo", "vc_echo"), ("vc_echo_ms", "vc_echo_ms"),
         ("curves_on", "tts_curves_on"),
         ("stt_engine", "stt_engine"), ("stt_lang", "stt_lang_var"),
@@ -109,7 +114,11 @@ class SettingsMixin:
             _xp = []
         if d:
             put("tts_engine", "tts_engine", [
-                "VCTK (English voices)", "XTTS-v2 (Multilingual)", "Kokoro (Fast, natural)"])
+                "VCTK (English voices)", "XTTS-v2 (Multilingual)", "Kokoro (Fast, natural)",
+                "Qwen3-TTS (Takes directions)"])
+            put("qwen_voice_var", "qwen_voice", list(getattr(self, "_qwen_map", {})))
+            put("qwen_lang_var", "qwen_lang", QWEN_LANG_DISPLAY)
+            put("qwen_style_var", "qwen_style")
             put("xtts_lang_var", "xtts_lang", XTTS_LANG_DISPLAY)
             try:
                 put("xtts_speaker_var", "xtts_voice", TTS_ENGINES["xtts"].list_voices())
@@ -131,6 +140,10 @@ class SettingsMixin:
             put("tts_depth", "depth", lo=-8.0, hi=8.0, kind=float)
             put("vc_depth", "vc_depth", lo=-8.0, hi=8.0, kind=float)
             put("tts_bass", "bass", lo=-12.0, hi=12.0, kind=float)
+            put("tts_expr", "expr", lo=0.0, hi=1.0, kind=float)
+            for name in ("tone", "loud", "pace"):
+                put("tts_expr_" + name, "expr_" + name, lo=0.0, hi=2.0, kind=float)
+            put("tts_expr_auto", "expr_auto", lo=0.0, hi=1.0, kind=float)
             put("vc_bass", "vc_bass", lo=-12.0, hi=12.0, kind=float)
             for var, key in (("tts_echo", "echo"), ("vc_echo", "vc_echo")):
                 put(var, key, lo=0.0, hi=1.0, kind=float)

@@ -11,11 +11,14 @@ from tkinter import filedialog, messagebox, ttk
 
 import pygame
 
+import delivery
 import dialogs
 import tempfiles
 from api_backend import _voice_catalog
+import expression
 import voice_presets
 from appconfig import TTS_ENGINES
+from engines import qwen3
 from engines.coqui_xtts import CLONE_PREFIX
 from languages import LANG_XTTS, SPEAKER_MAP, XTTS_LANG_DISPLAY, XTTS_SUPPORTED, disp
 from prefs import (LAST_FOLDER, _default_out_folder, _settings_path, persist_favorites,
@@ -25,6 +28,10 @@ from theme import (BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, GREEN, PURPLE, RED,
 
 # Longer texts are spoken piece by piece, so there is progress to show and a place to stop
 LONG_TEXT_CHARS = 600
+
+
+QWEN_LANGS = {"Auto-detect": None, **{name: code for code, name in qwen3.LANGUAGES.items()}}
+QWEN_LANG_DISPLAY = list(QWEN_LANGS)
 
 
 class _Cancelled(Exception):
@@ -54,7 +61,7 @@ class TTSTabMixin:
         ttk.Combobox(eng, textvariable=self.tts_engine, state="readonly",
                      width=26, font=("Segoe UI",9),
                      values=["VCTK (English voices)", "XTTS-v2 (Multilingual)",
-                             "Kokoro (Fast, natural)"]
+                             "Kokoro (Fast, natural)", "Qwen3-TTS (Takes directions)"]
                      ).pack(side="left", padx=(0,10))
         self.tts_engine.trace_add("write", lambda *_: self._on_engine_change())
         self._btn(eng, "Find voice by traits...", self._open_voice_finder,
@@ -121,6 +128,25 @@ class TTSTabMixin:
                     "54 voices in 9 languages: the voice decides the language.",
                     fg=FG_DIM, font=("Segoe UI",8)).pack(anchor="w")
 
+        self._qwen_panel = tk.Frame(voices, bg=CARD)
+        qvrow = self._row(self._qwen_panel, "Voice:")
+        self._qwen_map = {f"{n}  -  {d}": n for n, (_g, d) in qwen3.SPEAKERS.items()}
+        self.qwen_voice_var = tk.StringVar(value=next(iter(self._qwen_map)))
+        self._searchable_combo(qvrow, self.qwen_voice_var, list(self._qwen_map), width=42,
+                               side="left", padx=(0,10))
+        qlrow = self._row(self._qwen_panel, "Language:")
+        self.qwen_lang_var = tk.StringVar(value=QWEN_LANG_DISPLAY[0])
+        self._searchable_combo(qlrow, self.qwen_lang_var, QWEN_LANG_DISPLAY, width=28, side="left")
+        qsrow = self._row(self._qwen_panel, "How to say it:")
+        self.qwen_style_var = tk.StringVar(value="")
+        self._entry(qsrow, self.qwen_style_var, 52).pack(side="left")
+        self._label(self._qwen_panel,
+                    'Plain words, for example "furious, shouting" or "slow sarcastic whisper". '
+                    "Empty is a normal read.",
+                    fg=FG_DIM, font=("Segoe UI",8), justify="left", wraplength=600).pack(anchor="w")
+        self._qwen_note = self._label(self._qwen_panel, "", fg=YELLOW, font=("Segoe UI",8))
+        self._qwen_note.pack(anchor="w")
+
         brow = tk.Frame(f, bg=CARD); brow.pack(fill="x", pady=(10,2))
         self._btn(brow, "Preview",    self.preview_voice,  color=BLUE,  fg=BG, bold=True, padx=22).pack(side="left", padx=(0,8))
         self._btn(brow, "Save Audio", self.generate_voice, color=GREEN, fg=BG, bold=True, padx=18).pack(side="left", padx=(0,8))
@@ -147,10 +173,18 @@ class TTSTabMixin:
         self.tts_bass = tk.DoubleVar(value=0.0)
         self.tts_echo = tk.DoubleVar(value=0.0)
         self.tts_echo_ms = tk.DoubleVar(value=250.0)
+        self.tts_expr = tk.DoubleVar(value=0.0)       # livelier delivery, see delivery.py
+        self.tts_expr_tone = tk.DoubleVar(value=1.0)
+        self.tts_expr_loud = tk.DoubleVar(value=1.0)
+        self.tts_expr_pace = tk.DoubleVar(value=1.0)
+        self.tts_expr_auto = tk.DoubleVar(value=1.0)  # 1 = pick words automatically
+        for var, key in ((self.tts_expr_tone, "expr_tone"), (self.tts_expr_loud, "expr_loud"),
+                         (self.tts_expr_pace, "expr_pace"), (self.tts_expr_auto, "expr_auto")):
+            self._fx_track(var, key)
         for var, key in ((self.tts_speed, "speed"), (self.tts_pitch, "pitch"),
                          (self.tts_volume, "volume"), (self.tts_depth, "depth"),
                          (self.tts_bass, "bass"), (self.tts_echo, "echo"),
-                         (self.tts_echo_ms, "echo_ms")):
+                         (self.tts_echo_ms, "echo_ms"), (self.tts_expr, "expr")):
             self._fx_track(var, key)
 
         # Speed / pitch / volume curves (CapCut-style editor)
@@ -171,6 +205,20 @@ class TTSTabMixin:
         speed_slider = self._slider_row(a, "Speed:", self.tts_speed, 0.5, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
         pitch_slider = self._slider_row(a, "Pitch:", self.tts_pitch, -12.0, 12.0, 1.0, "{:+.1f}", "st", reset=0.0)
         vol_slider = self._slider_row(a, "Volume:", self.tts_volume, 0.0, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
+        self._slider_row(a, "Expression:", self.tts_expr, 0.0, 1.0, 100.0, "{:.0f}", "%", reset=0.0)
+        self._label(a, "How lively the voice is. With Kokoro voices you can also mark words: *stress*, "
+                       "**harder**, SHOUT, shiiit or shi-i-it to draw one out, ever~ to sing it.",
+                    fg=FG_DIM, font=("Segoe UI", 8), justify="left", wraplength=600).pack(anchor="w", pady=(0, 4))
+        finer = self._more(a, "tts_expr_more", "Expression options", [
+            (self.tts_expr_tone, 1.0), (self.tts_expr_loud, 1.0), (self.tts_expr_pace, 1.0),
+            (self.tts_expr_auto, 1.0)])
+        for label, var in (("   Tone:", self.tts_expr_tone), ("   Loudness:", self.tts_expr_loud),
+                           ("   Pace:", self.tts_expr_pace)):
+            self._slider_row(finer, label, var, 0.0, 2.0, 100.0, "{:.0f}", "%", reset=1.0)
+        ttk.Checkbutton(finer, text="Pick the words to stress automatically", variable=self.tts_expr_auto,
+                        onvalue=1.0, offvalue=0.0).pack(anchor="w")
+        self._label(finer, "These set how strongly Expression and the marks act (Kokoro voices).",
+                    fg=FG_DIM, font=("Segoe UI", 8)).pack(anchor="w", pady=(0, 6))
         note, show_curve_note = self._optional(a)
         self._label(note, "Curves are on, so Speed, Pitch and Volume are not used.",
                     fg=YELLOW, font=("Segoe UI",8)).pack(anchor="w")
@@ -245,6 +293,8 @@ class TTSTabMixin:
         e = self.tts_engine.get()
         if e.startswith("XTTS"):
             return "xtts"
+        if e.startswith("Qwen"):
+            return "qwen3"
         return "kokoro" if e.startswith("Kokoro") else "vctk"
 
     def _refresh_kokoro_voices(self):
@@ -266,6 +316,21 @@ class TTSTabMixin:
 
     def _kokoro_voice_arg(self):
         return self._kokoro_map.get(self.kokoro_voice_var.get())
+
+    def _qwen_missing(self):
+        """Why Qwen3-TTS cannot speak right now, or None."""
+        if qwen3.problem():
+            return "Needs extra packages - see Models & Setup"
+        if not TTS_ENGINES["qwen3"].is_installed():
+            return "Not downloaded - get it in Models & Setup (~4.5 GB)"
+        return None
+
+    def _qwen_voice_arg(self):
+        return self._qwen_map.get(self.qwen_voice_var.get(), qwen3.DEFAULT_VOICE)
+
+    def _qwen_extra(self):
+        """(language, style) for one Qwen3-TTS call."""
+        return (QWEN_LANGS.get(self.qwen_lang_var.get()), self.qwen_style_var.get().strip())
 
     # ---- voice finder (voice_finder.py) ----------------------------------
     def _open_voice_finder(self):
@@ -308,11 +373,15 @@ class TTSTabMixin:
         self._vctk_panel.pack_forget()
         self._xtts_panel.pack_forget()
         self._kokoro_panel.pack_forget()
+        self._qwen_panel.pack_forget()
         if key == "xtts":
             self._xtts_panel.pack(fill="x")
         elif key == "kokoro":
             self._refresh_kokoro_voices()
             self._kokoro_panel.pack(fill="x")
+        elif key == "qwen3":
+            self._qwen_note.config(text=self._qwen_missing() or "")
+            self._qwen_panel.pack(fill="x")
         else:
             self._vctk_panel.pack(fill="x")
 
@@ -408,14 +477,30 @@ class TTSTabMixin:
             return ("xtts", self._xtts_voice_arg(), lang if lang in XTTS_SUPPORTED else "en")
         if key == "kokoro":
             return ("kokoro", sid, None)
+        if key == "qwen3":
+            return ("qwen3", sid, self._qwen_extra())   # in the cache key: style changes the audio
         return ("vctk", sid, None)
 
     def _tts_synth(self, snap, text, out):
         key, voice, lang = snap
+        if key == "kokoro":
+            TTS_ENGINES[key].synthesize(text, voice, out, delivery=self._delivery(text))
+            return
         if key == "xtts":
             TTS_ENGINES["xtts"].synthesize(text, voice, out, lang)
+        elif key == "qwen3":
+            TTS_ENGINES[key].synthesize(text, voice, out, lang[0], style=lang[1])
         else:
             TTS_ENGINES[key].synthesize(text, voice, out)
+
+    def _delivery(self, text):
+        """How Kokoro should shape the words (None: the plain voice)."""
+        vals = getattr(self, "_fx_vals", {})
+        amount = vals.get("expr", 0.0)
+        if amount < 0.01 and not delivery.has_marks(text):
+            return None
+        return {"amount": amount, "tone": vals.get("expr_tone", 1.0), "loud": vals.get("expr_loud", 1.0),
+                "pace": vals.get("expr_pace", 1.0), "auto": vals.get("expr_auto", 1.0) >= 0.5}
 
     # ---- long texts: piece by piece, with progress and Stop -------------
     def _speech_progress(self, cancel, t0, done, total):
@@ -489,6 +574,12 @@ class TTSTabMixin:
         """Speak `text` into `out` with the tab's effects; returns the effects summary."""
         fx = self._render_dry(text, sid, out, cancel)
         vals = getattr(self, "_fx_vals", {})
+        lively = vals.get("expr", 0.0)
+        if lively >= 0.01:
+            if self._tts_snapshot(sid)[0] != "kokoro":     # Kokoro has already shaped each word
+                expression.apply_file(out, lively)
+            note = f"expression {lively * 100:.0f}%"
+            fx = note if fx.startswith("no effects") else f"{fx}, {note}"
         amount = vals.get("echo", 0.0)
         if amount >= 0.01:              # over the finished file, so repeats cross the pieces
             voice_presets.apply_echo(out, amount, vals.get("echo_ms", 250.0))
@@ -587,7 +678,7 @@ class TTSTabMixin:
         Preview/Save reuse it (re-synthesizing would give slightly different
         timing and the curves would land in the wrong places)."""
         import audio_fx
-        key = (snap, text)
+        key = (snap, text, str(self._delivery(text)) if snap[0] == "kokoro" else "")   # it changes the audio
         ref = getattr(self, "_tl_ref", None)
         if ref and ref["key"] == key and os.path.exists(ref["path"]):
             return ref
@@ -643,6 +734,11 @@ class TTSTabMixin:
             if not sid:
                 if ask: messagebox.showerror("Kokoro", "Kokoro isn't installed (or no voice "
                                              "is selected). Download it in Models & Setup.")
+                return None
+        elif key == "qwen3":
+            sid = self._qwen_voice_arg()
+            if self._qwen_missing():
+                if ask: messagebox.showerror("Qwen3-TTS", self._qwen_missing())
                 return None
         elif ask and not self._ensure_engine_tos("xtts"):
             return None
@@ -714,6 +810,10 @@ class TTSTabMixin:
             if not sid:
                 messagebox.showerror("Kokoro", "Kokoro isn't installed (or no voice is "
                                      "selected). Download it in Models & Setup."); return
+        elif key == "qwen3":
+            sid = self._qwen_voice_arg()
+            if self._qwen_missing():
+                messagebox.showerror("Qwen3-TTS", self._qwen_missing()); return
         else:
             # XTTS may need a first-time download, which requires CPML
             # license agreement. Resolve that here on the main thread -
@@ -745,6 +845,8 @@ class TTSTabMixin:
                   f"lang={self.xtts_lang_var.get()} chars={len(text)}")
         elif self._engine_key() == "kokoro":
             print(f"[AVS] {label}: engine=Kokoro voice={sid} chars={len(text)}")
+        elif self._engine_key() == "qwen3":
+            print(f"[AVS] {label}: engine=Qwen3-TTS voice={sid} chars={len(text)}")
         else:
             print(f"[AVS] {label}: engine=VCTK voice={sid} chars={len(text)}")
         return time.time()
@@ -818,6 +920,10 @@ class TTSTabMixin:
             if not sid:
                 messagebox.showerror("Kokoro", "Kokoro isn't installed (or no voice is "
                                      "selected). Download it in Models & Setup."); return
+        elif key == "qwen3":
+            sid = self._qwen_voice_arg()
+            if self._qwen_missing():
+                messagebox.showerror("Qwen3-TTS", self._qwen_missing()); return
         else:
             if not self._ensure_engine_tos("xtts"):
                 return

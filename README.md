@@ -6,6 +6,8 @@
 
 Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, speech recognition, subtitles, translation and a live voice changer behind one simple interface, and exposes them to other programs through an **OpenAI-compatible local API** and an **MCP server**. It wraps open-source models (Kokoro, VCTK, XTTS-v2, Whisper, Vosk), so you do not have to wrestle with each model, its dependencies and its command line separately.
 
+> ⚠️ **Hardware note:** Audiovane offers a lot of advanced features, such as voice cloning, voice finding and voice tuning. Some of them may need stronger hardware to work properly.
+
 **Documentation:** [Install](docs/LOCAL-INSTALLATION.md) · [Local API](docs/API.md) · [MCP server](docs/MCP.md) · [Voice changer](docs/VOICE-CHANGER.md) · [Privacy and what stays local](docs/PRIVACY.md) · [Contributing](CONTRIBUTING.md)
 
 ### At a glance
@@ -26,7 +28,7 @@ Audiovane is a local AI voice studio for the desktop. It puts text-to-speech, sp
 | OpenAI-compatible REST API | Available | Local (127.0.0.1, key required) |
 | MCP server | Available | Local |
 | Headless mode (`--headless`), self-test (`--selftest`) | Available | Local |
-| GPU acceleration for speech generation | Not available in this version | n/a |
+| GPU acceleration for speech generation | Only with the optional Qwen3-TTS engine (NVIDIA, run from source) | Local |
 
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
@@ -48,6 +50,17 @@ Three engines in one app - pick whichever suits the job:
 | **XTTS-v2** | Many languages and voice cloning | 17 languages, preset speakers or a cloned voice | ~1.8 GB |
 
 XTTS-v2 is under Coqui's **CPML license, which does not allow commercial use** without a license from Coqui; the app asks you to accept it before downloading. Kokoro and VCTK have their own terms, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+#### Optional: Qwen3-TTS (voices that take directions)
+
+A fourth engine for acted speech: nine preset voices (two of them native English) that follow a plain instruction such as `furious, shouting` or `slow sarcastic whisper`, in 10 languages. It is Apache 2.0, about 4.5 GB, and really needs an NVIDIA GPU; on the CPU it works but is very slow. It runs from source only, not from the downloadable builds, and it is new and little tested.
+
+```bash
+pip install -r requirements-qwen3.txt
+pip install --no-deps qwen-tts==0.1.1
+```
+
+Then restart the app, choose **Models & Setup → Qwen3-TTS voices → Install**, and pick **Qwen3-TTS** as the engine on the Text-to-Speech tab. The first command moves `transformers` to 4.57.3, and `coqui-tts` (which VCTK and XTTS run on) to a release that accepts it, so check those still work. To go back: `pip install -r requirements.txt "coqui-tts[codec,languages]<0.27.3"`.
 
 Shape the result after it is generated:
 
@@ -73,6 +86,7 @@ Shape the result after it is generated:
 
 * **TTS pipeline:** your microphone is transcribed and re-spoken in the voice you choose (Kokoro, VCTK or XTTS), with its own "spoken language" setting or Whisper auto-detect. This regenerates the speech: it is not neural voice conversion and does not keep your own timing or tone. Details: [docs/VOICE-CHANGER.md](docs/VOICE-CHANGER.md)
 * **Live Pitch:** instant pitch shifting with very low delay
+* **Expression:** livelier generated speech. With Kokoro voices each word gets its own length, pitch and loudness; mark words with `*stress*`, `**harder**`, `SHOUT`, `shi-i-it` or `ever~`
 * **Voice presets:** Titan, Titanic ship horn, 1912 radio, robot, chipmunk, telephone, cave and more, in both modes
 * **Soundboard:** your own buttons that speak a phrase or play a sound file, with a preset each
 * Optional **virtual microphone** so call and chat apps can hear it (Linux, via PipeWire / PulseAudio)
@@ -197,7 +211,7 @@ On Windows run the same `--selftest` flag from a terminal; on macOS use `"/Appli
 | `api_backend.py` | What the Local API runs, in the window and in the background engine |
 | `speech_models.py`, `mic_input.py`, `virtual_mic.py` | Speech-to-text models, microphone and virtual-microphone handling |
 | `appconfig.py`, `prefs.py`, `languages.py` | Model paths and engine list, saved preferences, language and voice tables |
-| `engines/` | The TTS engines (Kokoro, VCTK, XTTS-v2), model paths and downloads |
+| `engines/` | The TTS engines (Kokoro, VCTK, XTTS-v2, Qwen3-TTS), model paths and downloads |
 | `audio_fx.py` | Speed, pitch, volume and depth processing, curve maths |
 | `curve_editor.py` | The curve editor window |
 | `voice_finder.py` | Voice measurements and the "find a voice by traits" window |

@@ -61,6 +61,7 @@ class EngineSpec:
     description: str              # short one-liner for the Models table
     license: str = ""             # informational only, shown in tooltips/docs
     requires_tos: bool = False    # True if a license click-through is needed
+    optional: bool = False        # big extra: never fetched by "Download Missing"
     tos_title: str = ""
     tos_text: str = ""
 
@@ -80,6 +81,12 @@ class EngineSpec:
     #   marshals to the main thread). Engines that can't report
     #   progress (e.g. a pip install) should simply ignore progress_cb.
     download: Optional[Callable[..., None]] = None
+
+    # problem() -> str | None
+    #   For engines that need extra packages: why this installation cannot
+    #   run the engine (setup_help says what to do), or None.
+    problem: Optional[Callable[[], Optional[str]]] = None
+    setup_help: str = ""
 
     # list_voices() -> list[str]
     #   Speaker/voice IDs this engine offers, or [] for a single-voice

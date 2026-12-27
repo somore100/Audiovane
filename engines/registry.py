@@ -20,7 +20,7 @@ import dataclasses
 import os
 import sys
 
-from . import coqui_vctk, coqui_xtts, kokoro
+from . import coqui_vctk, coqui_xtts, kokoro, qwen3
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import model_lock  # noqa: E402  (shared by the window and the Local API)
@@ -38,6 +38,7 @@ def get_tts_engines(models_base):
         "vctk": _shared(coqui_vctk.build(models_base)),
         "xtts": _shared(coqui_xtts.build(models_base)),
         "kokoro": _shared(kokoro.build(models_base)),
+        "qwen3": _shared(qwen3.build(models_base)),
         # Future engines go here, e.g.:
         # "piper":       piper.build(models_base),
         # "kokoro":      kokoro.build(models_base),

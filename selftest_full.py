@@ -24,7 +24,7 @@ LONG_TEXT = ("The morning train left the station at seven o'clock. "
 DOWNLOADABLE = ("kokoro", "vctk", "xtts", "whisper")
 # Free memory a step needs, in MB: the peak measured on Linux plus a margin. Without it
 # the system kills a process (often taking the terminal with it) instead of failing a check.
-NEEDS_MB = {"kokoro": 700, "vctk": 1800, "whisper": 2500, "xtts": 5000}
+NEEDS_MB = {"kokoro": 700, "vctk": 1800, "whisper": 2500, "xtts": 5000, "qwen3": 10000}
 
 
 def free_mb():

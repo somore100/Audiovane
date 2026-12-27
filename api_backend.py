@@ -35,6 +35,12 @@ def _voice_catalog():
         for name in TTS_ENGINES["xtts"].list_voices():
             out.append(dict(key=f"xtts:{name}", engine="xtts", voice=name,
                             label=name, gender=None, lang="*"))
+    if installed("qwen3"):
+        from engines.qwen3 import SPEAKERS
+        for name in TTS_ENGINES["qwen3"].list_voices():
+            gender, about = SPEAKERS[name]
+            out.append(dict(key=f"qwen3:{name}", engine="qwen3", voice=name,
+                            label=f"{name}  -  {about}", gender=gender, lang="*"))
     return out
 
 
@@ -50,7 +56,7 @@ class _ApiBackend:
             return False
 
     def models(self):
-        tts = [k for k in ("kokoro", "vctk", "xtts") if k in TTS_ENGINES and self._installed(k)]
+        tts = [k for k in ("kokoro", "vctk", "xtts", "qwen3") if k in TTS_ENGINES and self._installed(k)]
         stt = []
         if WHISPER_AVAILABLE or FASTER_WHISPER_AVAILABLE:
             stt.append("whisper-1")
@@ -63,7 +69,7 @@ class _ApiBackend:
 
     def tts(self, text, model, voice, language, speed, pitch, volume, depth):
         import api_server
-        installed = [k for k in ("kokoro", "vctk", "xtts") if self._installed(k)]
+        installed = [k for k in ("kokoro", "vctk", "xtts", "qwen3") if self._installed(k)]
         if not installed:
             raise api_server.ApiError(503, "No TTS engine is installed. Download one in Models & Setup.")
         v = str(voice or "").strip()
@@ -108,9 +114,13 @@ class _ApiBackend:
             l = str(language or "en").strip()
             l = LANG_XTTS.get(l.title(), l.lower())
             lang = l if l in XTTS_SUPPORTED else "en"
+        elif key == "qwen3" and language:
+            from engines.qwen3 import LANGUAGES as QWEN_LANGUAGES
+            l = str(language).strip()
+            lang = next((c for c, n in QWEN_LANGUAGES.items() if l.lower() in (c, n.lower())), None)
         tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False); tmp.close()
         try:
-            if key == "xtts":
+            if key in ("xtts", "qwen3"):
                 TTS_ENGINES[key].synthesize(text, sel, tmp.name, lang)
             else:
                 TTS_ENGINES[key].synthesize(text, sel, tmp.name)

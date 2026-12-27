@@ -25,7 +25,8 @@ def _dl_name(key):
     """Short name for the progress line."""
     names = {"tts_pkg": "Coqui TTS package", "whisper_pkg": "Whisper package",
              "vosk_pkg": "Vosk package", "whisper": "Whisper",
-             "vctk": "VCTK", "xtts": "XTTS-v2", "kokoro": "Kokoro"}
+             "vctk": "VCTK", "xtts": "XTTS-v2", "kokoro": "Kokoro",
+             "qwen3": "Qwen3-TTS"}
     return names.get(key) or TTS_ENGINES[key].display_name
 
 
@@ -39,8 +40,8 @@ def _model_paths(key):
         found += [os.path.join(WHISPER_MODEL_DIR, "small.pt"),
                   os.path.join(xdg, "whisper", "small.pt"),
                   os.path.join(home, ".cache", "whisper", "small.pt")]
-    elif key == "kokoro":
-        found.append(os.path.join(_MODELS_BASE, "kokoro"))
+    elif key in ("kokoro", "qwen3"):
+        found.append(os.path.join(_MODELS_BASE, key))
     elif key in ("vctk", "xtts"):
         sub = {"vctk": "vctk", "xtts": "xtts_v2"}[key]
         found.append(os.path.join(_MODELS_BASE, sub))
@@ -219,6 +220,9 @@ class ModelsPanelMixin:
         # engines/registry.py is automatically checked here too)
         for key, spec in TTS_ENGINES.items():
             self.root.after(0, lambda k=key: self._set_model_status(k, None))
+            if spec.optional:
+                self.root.after(0, lambda k=key: self._set_optional_status(k))
+                continue
             try:
                 ok = spec.is_installed()
             except Exception:
@@ -230,6 +234,28 @@ class ModelsPanelMixin:
             self._vosk_refresh_status()
         except Exception:
             pass
+
+
+    def _set_optional_status(self, key):
+        """An extra engine is never "Missing": that word makes Download Missing fetch it."""
+        spec = TTS_ENGINES[key]
+        status, btn = self._model_rows[key]
+        frozen = getattr(sys, "frozen", False)
+        why = spec.problem() if spec.problem else None
+        btn.config(text="Install", command=lambda k=key: self._download_one(k))
+        if why:
+            self._set_model_status(key, False, "Not included" if frozen else "Needs setup")
+            if frozen:
+                btn.pack_forget()
+            else:
+                btn.config(text="How to add", command=lambda s=spec, w=why: messagebox.showinfo(
+                    s.display_name, f"{w}\n\n{s.setup_help}"))
+        else:
+            ok = spec.is_installed()
+            self._set_model_status(key, ok, "Ready" if ok else "Optional")
+        # files already downloaded can be removed even when the packages are gone
+        if _model_paths(key) and not self._downloads.active(key):
+            self._model_unins[key].pack(side="right", padx=4)
 
 
     def _ensure_engine_tos(self, key):
@@ -371,6 +397,8 @@ class ModelsPanelMixin:
             text = "Downloading: " + t.summary()
             if t.active("xtts"):
                 text += "  (XTTS-v2 is ~1.8GB, please keep the app open)"
+            if t.active("qwen3"):
+                text += "  (Qwen3-TTS is ~4.5GB, please keep the app open)"
             self._dl_label.config(text=text, fg=YELLOW, wraplength=520, justify="left")
             self._dl_bar_show(t.percent())
             return
@@ -443,7 +471,8 @@ class ModelsPanelMixin:
                 else:
                     mod = sys.modules.get({"vctk": "engines.coqui_vctk",
                                            "xtts": "engines.coqui_xtts",
-                                           "kokoro": "engines.kokoro"}[key])
+                                           "kokoro": "engines.kokoro",
+                                           "qwen3": "engines.qwen3"}[key])
                     if mod is not None:
                         mod._instance = None
             except Exception:

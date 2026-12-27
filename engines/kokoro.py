@@ -16,6 +16,10 @@ import wave
 
 import numpy as np
 
+import delivery as manner
+import expression
+import kokoro_control
+
 from .base import EngineSpec
 
 BASE_URL = ("https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
@@ -136,7 +140,29 @@ def build(models_base):
         with np.load(voices_path) as z:
             return sorted(z.files)
 
-    def synthesize(text, voice, out_path, language=None):
+    control = []                # the model with word control, loaded when first needed
+
+    def _shaped(k, chunk, voice, lang, delivery):
+        """One chunk with each word given its own length, pitch and loudness."""
+        said, words = manner.read(chunk, delivery.get("auto", True) and delivery.get("amount", 0) > 0)
+
+        def phonemize(t):
+            return k.tokenizer.phonemize(t, lang)
+
+        phonemes = phonemize(said)
+        index, tokens = [], []
+        for char in phonemes:
+            ids = k.tokenizer.tokenize(char)
+            index.append(len(tokens) + 1 if ids else None)
+            tokens += list(ids[:1])
+        if not tokens or len(tokens) > 509:
+            raise ValueError("too long for one piece")
+        shape = manner.plan(words, manner.locate(words, phonemes, phonemize), phonemes, index, delivery)
+        if not control:
+            control.append(kokoro_control.Control(model_path))
+        return control[0].speak(tokens, k.get_voice_style(voice)[len(tokens)], shape)
+
+    def synthesize(text, voice, out_path, language=None, delivery=None):
         voice = voice or "af_heart"
         lang = lang_for_voice(voice)
         pieces = []
@@ -144,7 +170,16 @@ def build(models_base):
         with _lock:
             k = _get()
             for chunk in split_text(text):
-                audio, sr = k.create(chunk, voice=voice, speed=1.0, lang=lang)
+                audio = None
+                if delivery:
+                    try:
+                        audio = _shaped(k, chunk, voice, lang, delivery)
+                    except Exception as e:          # an unfamiliar model: say it plainly
+                        print(f"[AVS] Expression: word control not used ({e})")
+                if audio is None:
+                    audio, sr = k.create(manner.strip_marks(chunk), voice=voice, speed=1.0, lang=lang)
+                    if delivery and delivery.get("amount", 0) > 0:
+                        audio = expression.Widener(sr, delivery["amount"]).process(audio)
                 pieces += [np.asarray(audio, dtype=np.float32), gap]
         if not pieces:
             raise ValueError("Nothing to speak.")

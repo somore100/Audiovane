@@ -81,6 +81,11 @@ This project uses the following open-source libraries and tools. We are grateful
 
 ## Model weights downloaded by the app
 
+### Qwen3-TTS 12Hz 1.7B CustomVoice (model weights) and qwen-tts
+- **License**: Apache License 2.0
+- **URL**: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice and https://github.com/QwenLM/Qwen3-TTS
+- **Description**: Optional text-to-speech engine. The package is installed by you, the model (~4.5 GB) is downloaded on demand
+
 ### XTTS-v2 (model weights)
 - **License**: Coqui Public Model License (CPML), **not** an open-source license; non-commercial use unless you hold a commercial license from Coqui
 - **URL**: https://coqui.ai/cpml

@@ -10,6 +10,8 @@ app with no terminal at all) skips its own prompt.
 """
 import os
 
+import delivery
+
 from .base import EngineSpec, dir_has_substantial_file, model_complete, remove_incomplete
 from .paths import get_tts_cache_dir
 
@@ -145,6 +147,7 @@ def build(models_base):
         # speaker name (one of the built-in presets above). Without one
         # of those, Coqui's own code raises "Neither speaker_wav nor
         # speaker_id was specified".
+        text = delivery.strip_marks(text)       # or the voice reads "asterisk"
         if voice and voice.startswith(CLONE_PREFIX):
             speaker_wav = voice[len(CLONE_PREFIX):]
             _get_instance().tts_to_file(
