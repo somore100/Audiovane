@@ -128,7 +128,7 @@ class VoiceChangerMixin:
         self.vc_voice_var = tk.StringVar(value="")
         self._vc_voice_map = {}
         self._vc_voice_cb = self._searchable_combo(
-            r3, self.vc_voice_var, [], width=30, side="left")
+            r3, self.vc_voice_var, [], width=30, side="left", preview=self._sample_vc)
         self._vc_voice_cb.config(state="disabled")
         self.vc_tts_choice.trace_add("write", lambda *_: self._vc_refresh_voices())
 

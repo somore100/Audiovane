@@ -140,5 +140,24 @@ class SynthesizeTest(unittest.TestCase):
             self.speak("** ~", "Ryan")
 
 
+class SetupCommandTest(unittest.TestCase):
+    def test_names_the_running_python_and_the_requirements_file(self):
+        command = qwen3.setup_command("/opt/my app/venv/bin/python", "/opt/my app", windows=False)
+        self.assertEqual(command.split(" && "), [
+            "'/opt/my app/venv/bin/python' -m pip install -r '/opt/my app/requirements-qwen3.txt'",
+            "'/opt/my app/venv/bin/python' -m pip install --no-deps qwen-tts==0.1.1"])
+
+    def test_powershell(self):
+        first, second = qwen3.setup_command("C:\\O'Neil\\venv\\pythonw.exe", "C:\\app",
+                                            windows=True).split("\n")
+        self.assertTrue(first.startswith("& 'C:\\O''Neil\\venv\\python.exe' -m pip install -r "))
+        self.assertTrue(second.endswith("--no-deps qwen-tts==0.1.1"))
+
+    def test_defaults_to_this_installation(self):
+        command = qwen3.setup_command(windows=False)
+        self.assertIn(sys.executable, command)
+        self.assertTrue(os.path.isfile(os.path.join(qwen3.APP_DIR, "requirements-qwen3.txt")))
+
+
 if __name__ == "__main__":
     unittest.main()

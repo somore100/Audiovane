@@ -4,6 +4,27 @@ from tkinter import ttk
 from theme import BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, ORANGE, PURPLE, SURFACE
 
 
+def select_all_with_ctrl_a(root):
+    """Tk on Linux moves to the start of the line on Ctrl+A. Make it select
+    everything, in every box for typing."""
+    if root.tk.call("tk", "windowingsystem") == "aqua":
+        return                              # macOS has Command+A already
+
+    def select_all(event):
+        w = event.widget
+        if w.winfo_class() == "Text":
+            w.tag_add("sel", "1.0", "end-1c")
+            w.mark_set("insert", "end-1c")
+        else:
+            w.selection_range(0, "end")
+            w.icursor("end")
+        return "break"
+
+    for kind in ("Text", "Entry", "TEntry", "TCombobox", "Spinbox"):
+        for key in ("<Control-a>", "<Control-Lock-Key-A>"):     # the second: Caps Lock on
+            root.bind_class(kind, key, select_all)
+
+
 def apply_style(root):
     root.configure(bg=BG)
     # Tk draws a light focus ring by default, which on a dark theme looks like a border
@@ -13,6 +34,7 @@ def apply_style(root):
     for option, value in (("background", SURFACE), ("foreground", FG), ("selectBackground", BORDER),
                           ("selectForeground", FG), ("borderWidth", 0)):
         root.option_add(f"*TCombobox*Listbox.{option}", value)
+    select_all_with_ctrl_a(root)
 
     style = ttk.Style(root)
     style.theme_use("clam")

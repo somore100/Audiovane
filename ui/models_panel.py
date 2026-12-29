@@ -248,14 +248,42 @@ class ModelsPanelMixin:
             if frozen:
                 btn.pack_forget()
             else:
-                btn.config(text="How to add", command=lambda s=spec, w=why: messagebox.showinfo(
-                    s.display_name, f"{w}\n\n{s.setup_help}"))
+                btn.config(text="How to add",
+                           command=lambda s=spec, w=why: self._show_setup(s, w))
         else:
             ok = spec.is_installed()
             self._set_model_status(key, ok, "Ready" if ok else "Optional")
         # files already downloaded can be removed even when the packages are gone
         if _model_paths(key) and not self._downloads.active(key):
             self._model_unins[key].pack(side="right", padx=4)
+
+
+    def _show_setup(self, spec, why):
+        """How to add an optional engine's packages, with the command ready to copy."""
+        command = spec.setup_command()
+        top = tk.Toplevel(self.root, bg=CARD)
+        top.title(spec.display_name)
+        top.transient(self.root)
+        top.resizable(False, False)
+        for text, colour in ((why, YELLOW), (spec.setup_help, FG)):
+            tk.Label(top, text=text, bg=CARD, fg=colour, font=("Segoe UI", 10),
+                     wraplength=560, justify="left", anchor="w").pack(fill="x", padx=14, pady=(12, 0))
+        box = tk.Text(top, bg=SURFACE, fg=FG, font=("TkFixedFont", 9), relief="flat",
+                      width=76, height=7, wrap="word", padx=8, pady=6, highlightthickness=0)
+        box.insert("1.0", command)
+        box.config(state="disabled")          # still selectable
+        box.pack(fill="x", padx=14, pady=8)
+        bar = tk.Frame(top, bg=CARD)
+        bar.pack(fill="x", padx=14, pady=(0, 12))
+
+        def copy():
+            self.root.clipboard_clear(); self.root.clipboard_append(command); self.root.update()
+            button.config(text="Copied")
+
+        button = self._btn(bar, "Copy command", copy, color=BLUE, padx=10)
+        button.pack(side="left")
+        self._btn(bar, "Close", top.destroy, color=SURFACE, padx=10).pack(side="right")
+        top.bind("<Escape>", lambda e: top.destroy())
 
 
     def _ensure_engine_tos(self, key):

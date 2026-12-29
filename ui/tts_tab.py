@@ -1,6 +1,7 @@
 """The Text-to-Speech tab: voices, favourites, sliders, preview, save and the curve timeline."""
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -25,6 +26,7 @@ from prefs import (LAST_FOLDER, _default_out_folder, _settings_path, persist_fav
                    persist_folder)
 from theme import (BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, GREEN, PURPLE, RED, SURFACE,
                    YELLOW)
+from ui.voice_samples import VoiceSamplesMixin
 
 # Longer texts are spoken piece by piece, so there is progress to show and a place to stop
 LONG_TEXT_CHARS = 600
@@ -47,7 +49,7 @@ def _duration(seconds):
     return f"{minutes // 60} h {minutes % 60} min"
 
 
-class TTSTabMixin:
+class TTSTabMixin(VoiceSamplesMixin):
     def _build_tts_frame(self):
         page = self._page("tts", "Text-to-Speech",
                           "Type something and hear it. Runs on this computer.")
@@ -73,7 +75,8 @@ class TTSTabMixin:
         vrow = self._row(self._vctk_panel, "Voice:")
         self.speaker_var = tk.StringVar()
         self.speaker_dropdown = self._searchable_combo(
-            vrow, self.speaker_var, [], width=28, side="left", padx=(0,10))
+            vrow, self.speaker_var, [], width=28, side="left", padx=(0,10),
+            preview=lambda e: self._sample_tts("vctk", e, self.speaker_dropdown))
         self.fav_btn = self._btn(vrow, "Add to Favorites",
                                   self.toggle_favorite, color=SURFACE, fg=YELLOW, pady=2)
         self.fav_btn.pack(side="left")
@@ -97,7 +100,8 @@ class TTSTabMixin:
             value=xtts_voices[0] if xtts_voices else "")
         self._xtts_preset_dropdown = self._searchable_combo(
             xvrow, self.xtts_speaker_var, xtts_voices, width=28,
-            side="left", padx=(0,10))
+            side="left", padx=(0,10),
+            preview=lambda e: self._sample_tts("xtts", e, self._xtts_preset_dropdown))
 
         self.xtts_clone_path = None
         xcrow = self._row(self._xtts_panel, "")
@@ -121,7 +125,8 @@ class TTSTabMixin:
         self._kokoro_map = {}
         self.kokoro_voice_var = tk.StringVar(value="")
         self._kokoro_dropdown = self._searchable_combo(
-            kvrow, self.kokoro_voice_var, [], width=34, side="left", padx=(0,10))
+            kvrow, self.kokoro_voice_var, [], width=34, side="left", padx=(0,10),
+            preview=lambda e: self._sample_tts("kokoro", e, self._kokoro_dropdown))
         self._kokoro_note = self._label(kvrow, "", fg=YELLOW, font=("Segoe UI",8))
         self._kokoro_note.pack(side="left")
         self._label(self._kokoro_panel,
@@ -132,8 +137,9 @@ class TTSTabMixin:
         qvrow = self._row(self._qwen_panel, "Voice:")
         self._qwen_map = {f"{n}  -  {d}": n for n, (_g, d) in qwen3.SPEAKERS.items()}
         self.qwen_voice_var = tk.StringVar(value=next(iter(self._qwen_map)))
-        self._searchable_combo(qvrow, self.qwen_voice_var, list(self._qwen_map), width=42,
-                               side="left", padx=(0,10))
+        self._qwen_dropdown = self._searchable_combo(
+            qvrow, self.qwen_voice_var, list(self._qwen_map), width=42, side="left", padx=(0,10),
+            preview=lambda e: self._sample_tts("qwen3", e, self._qwen_dropdown))
         qlrow = self._row(self._qwen_panel, "Language:")
         self.qwen_lang_var = tk.StringVar(value=QWEN_LANG_DISPLAY[0])
         self._searchable_combo(qlrow, self.qwen_lang_var, QWEN_LANG_DISPLAY, width=28, side="left")
@@ -320,6 +326,8 @@ class TTSTabMixin:
     def _qwen_missing(self):
         """Why Qwen3-TTS cannot speak right now, or None."""
         if qwen3.problem():
+            if getattr(sys, "frozen", False):
+                return "Not included in this download - run Audiovane from source to use it"
             return "Needs extra packages - see Models & Setup"
         if not TTS_ENGINES["qwen3"].is_installed():
             return "Not downloaded - get it in Models & Setup (~4.5 GB)"
@@ -789,6 +797,7 @@ class TTSTabMixin:
         if not ref:
             messagebox.showinfo("Timeline", "Generate the timeline first.")
             return
+        self._sample_cancel()
         pygame.mixer.music.load(ref["path"]); pygame.mixer.music.play()
         self._set_tts_status("Playing original (no effects)", GREEN)
 
@@ -824,6 +833,7 @@ class TTSTabMixin:
         self._start_loading("Loading model and generating speech...")
         self._set_tts_status(self._long_text_note(text, "Generating preview..."), YELLOW)
         self._sel_capture()
+        self._sample_cancel()
         self._preview_busy = True
         self._preview_gen = getattr(self, "_preview_gen", 0) + 1
         self._settings_schedule()
@@ -891,6 +901,7 @@ class TTSTabMixin:
         # bumping the counter makes a preview that is still being generated
         # discard its audio instead of playing it when it finishes
         self._preview_gen = getattr(self, "_preview_gen", 0) + 1
+        self._sample_cancel()
         playing = pygame.mixer.music.get_busy()
         previewing = getattr(self, "_preview_busy", False)
         pygame.mixer.music.stop()

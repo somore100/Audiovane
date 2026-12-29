@@ -1,13 +1,13 @@
 ; =====================================================
 ;  Audiovane - PUBLIC INSTALLER v1.0
-;  by domore100
+;  by somore100
 ;  Fully self-contained - no Python needed by user
 ; =====================================================
 
 #define AppName      "Audiovane"
 #define AppShortName "Local TTS"
 #define AppVersion   "1.4.0"
-#define AppPublisher "domore100"
+#define AppPublisher "somore100"
 #define AppExeName   "Audiovane.exe"
 #define AppURL       "https://github.com/somore100/audiovane"
 

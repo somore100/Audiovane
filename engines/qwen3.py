@@ -8,7 +8,9 @@ strongly recommended: on the CPU it works but is very slow.
 import importlib.metadata
 import importlib.util
 import os
+import shlex
 import shutil
+import sys
 import urllib.request
 import wave
 
@@ -52,10 +54,26 @@ LANGUAGES = {"en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
              "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
              "pt": "Portuguese", "ru": "Russian"}
 
-SETUP_HELP = ("In the app's folder, with its Python environment active, run:\n\n"
-              "pip install -r requirements-qwen3.txt\n"
-              "pip install --no-deps qwen-tts==0.1.1\n\n"
-              "Then restart Audiovane.")
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SETUP_HELP = "Run this in a terminal, then restart Audiovane:"
+
+
+def setup_command(python=None, app_dir=APP_DIR, windows=None):
+    """Adds the packages to the Python the app is running on, from any folder.
+
+    Naming that Python in full means there is no environment to activate, and
+    the packages cannot land in another copy's venv."""
+    python = python or sys.executable
+    windows = os.name == "nt" if windows is None else windows
+    req = os.path.join(app_dir, "requirements-qwen3.txt")
+    if windows:                                   # PowerShell
+        def quote(s):
+            return "'" + s.replace("'", "''") + "'"
+        pip = f"& {quote(python.replace('pythonw.exe', 'python.exe'))} -m pip install"
+        return f"{pip} -r {quote(req)}\n{pip} --no-deps qwen-tts==0.1.1"
+    pip = f"{shlex.quote(python)} -m pip install"
+    return f"{pip} -r {shlex.quote(req)} && {pip} --no-deps qwen-tts==0.1.1"
+
 
 _instance = None
 
@@ -142,7 +160,10 @@ def build(models_base):
         if _instance is None:
             why = problem()
             if why:
-                raise RuntimeError(f"{why} {SETUP_HELP}")
+                if getattr(sys, "frozen", False):
+                    raise RuntimeError("Qwen3-TTS is not included in downloadable builds. "
+                                       "Run Audiovane from source to use it.")
+                raise RuntimeError(f"{why} {SETUP_HELP}\n{setup_command()}")
             if not files_present(folder):
                 raise RuntimeError("Qwen3-TTS is not downloaded. Get it in Models & Setup.")
             import torch
@@ -187,6 +208,7 @@ def build(models_base):
         optional=True,
         problem=problem,
         setup_help=SETUP_HELP,
+        setup_command=setup_command,
         is_installed=is_installed,
         download=download,
         list_voices=list_voices,

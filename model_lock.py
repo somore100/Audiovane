@@ -44,6 +44,7 @@ def exit_now(code=0, timeout=15.0):
     try:
         import tempfiles
         tempfiles.cleanup()
+        tempfiles.remove_samples()
     except Exception:
         pass
     for s in (sys.stdout, sys.stderr):

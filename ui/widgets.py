@@ -210,20 +210,23 @@ class WidgetsMixin:
         show(False)
         return lbl, bar
 
-    def _searchable_combo(self, parent, var, full_values, width, **pack_kw):
+    def _searchable_combo(self, parent, var, full_values, width, preview=None, **pack_kw):
         """A drop-down you can type into. Typing filters the list (entries
         that START with what you typed first, then entries that contain it)
         in our own popup, which never takes keyboard focus - so you keep
         typing. Up/Down move, Enter picks, Esc cancels, click picks.
         `var` only ever receives a real entry, never half-typed text.
         Use cb.set_values(list) to change the list and state "normal" /
-        "disabled" (not "readonly"); cb.set(v) / cb.get() act on `var`."""
-        import tkinter.font as tkfont
+        "disabled" (not "readonly"); cb.set(v) / cb.get() act on `var`.
+        With `preview`, every row has a play button: preview(entry) is called
+        and the menu stays open. It returns True while a sound is being made;
+        cb.sample_done(entry) then takes the row's waiting mark away."""
         root = self.root
         disp = tk.StringVar(value=var.get())
         cb = ttk.Combobox(parent, textvariable=disp, width=width,
                           font=("Segoe UI", 9))
-        st = {"values": list(full_values), "matches": [], "pop": None, "lb": None}
+        st = {"values": list(full_values), "matches": [], "pop": None, "lb": None,
+              "play": None, "busy": None}
         NAV = {"Up", "Down", "Return", "KP_Enter", "Escape", "Tab", "ISO_Left_Tab",
                "Left", "Right", "Home", "End", "Shift_L", "Shift_R", "Control_L",
                "Control_R", "Alt_L", "Alt_R", "Caps_Lock"}
@@ -247,7 +250,7 @@ class WidgetsMixin:
                     pop.destroy()
                 except tk.TclError:
                     pass
-            st["pop"] = st["lb"] = None
+            st["pop"] = st["lb"] = st["play"] = None
             if revert:
                 disp.set(var.get())
 
@@ -266,6 +269,32 @@ class WidgetsMixin:
             _hide()
             cb.icursor("end")
             cb.selection_range(0, "end")
+
+        def _marks():
+            """The play buttons, one per row, kept level with the names."""
+            play = st["play"]
+            if play is None:
+                return
+            play.delete(0, "end")
+            play.insert("end", *["\u2026" if m == st["busy"] else "\u25b6" for m in st["matches"]])
+            play.yview_moveto(st["lb"].yview()[0])
+
+        def _play(event):
+            play = st["play"]
+            index = play.nearest(event.y)
+            if 0 <= index < len(st["matches"]):
+                entry = st["matches"][index]
+                _busy(entry if preview(entry) else None)
+            return "break"
+
+        def _busy(value):
+            st["busy"] = value
+            _marks()
+
+        def _wheel(event):
+            up = event.num == 4 or getattr(event, "delta", 0) > 0
+            st["lb"].yview_scroll(-3 if up else 3, "units")
+            return "break"
 
         def _show(matches, current=None):
             if _disabled():
@@ -288,7 +317,29 @@ class WidgetsMixin:
                                 borderwidth=0, font=("Segoe UI", 9), takefocus=0)
                 sb = ttk.Scrollbar(frm, orient="vertical", command=lb.yview,
                                    takefocus=0)
-                lb.configure(yscrollcommand=sb.set)
+
+                def scrolled(first, last):
+                    sb.set(first, last)
+                    if st["play"] is not None:
+                        st["play"].yview_moveto(first)
+
+                lb.configure(yscrollcommand=scrolled)
+                if preview is not None:
+                    play = tk.Listbox(frm, exportselection=False, activestyle="none",
+                                      bg=SURFACE, fg=CYAN, selectbackground=CYAN,
+                                      selectforeground=BG, highlightthickness=0, borderwidth=0,
+                                      font=("Segoe UI", 9), takefocus=0, width=3,
+                                      justify="center", cursor="hand2")
+                    play.pack(side="left", fill="y")
+                    play.bind("<Button-1>", lambda e: "break")
+                    play.bind("<B1-Motion>", lambda e: "break")
+                    play.bind("<ButtonRelease-1>", _play)
+                    play.bind("<Motion>", lambda e: (play.selection_clear(0, "end"),
+                                                     play.selection_set(play.nearest(e.y))))
+                    play.bind("<Leave>", lambda e: play.selection_clear(0, "end"))
+                    for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                        play.bind(seq, _wheel)
+                    st["play"] = play
                 lb.pack(side="left", fill="both", expand=True)
                 st["sb"] = sb
                 st["pop"], st["lb"] = pop, lb
@@ -303,18 +354,20 @@ class WidgetsMixin:
             lb = st["lb"]
             lb.delete(0, "end")
             lb.insert("end", *matches)
-            lb.configure(height=rows)
+            lb.configure(height=rows, width=0)      # as wide as its longest entry
+            if st["play"] is not None:
+                st["play"].configure(height=rows)
+                _marks()
             if len(matches) > rows:
-                st["sb"].pack(side="right", fill="y")
+                st["sb"].pack(side="right", fill="y", before=st["play"] or lb)
             else:
                 st["sb"].pack_forget()
-            f = tkfont.Font(font=("Segoe UI", 9))
-            need = max(f.measure(m) for m in matches[:300]) + 36
-            w = max(cb.winfo_width(), min(need, 560))
             root.update_idletasks()
+            need = st["pop"].winfo_reqwidth() + 12
+            w = max(cb.winfo_width(), min(need, root.winfo_screenwidth() - 20))
             x = cb.winfo_rootx()
             y = cb.winfo_rooty() + cb.winfo_height()
-            h = rows * (f.metrics("linespace") + 2) + 4
+            h = st["pop"].winfo_reqheight()
             if y + h > root.winfo_screenheight():
                 y = max(0, cb.winfo_rooty() - h)
             st["pop"].geometry(f"{w}x{h}+{x}+{y}")
@@ -409,6 +462,7 @@ class WidgetsMixin:
             if st["pop"] is not None:
                 _show(_rank(disp.get().strip()))
         cb.set_values = set_values
+        cb.sample_done = lambda entry: st["busy"] == entry and _busy(None)
         cb.set = lambda v: _commit(v)       # act on `var`, not the display text
         cb.get = lambda: var.get()
         if pack_kw:

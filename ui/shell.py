@@ -56,7 +56,7 @@ class ShellMixin:
         foot = tk.Frame(side, bg=SIDEBAR)
         foot.pack(side="bottom", fill="x", padx=14, pady=14)
         self._btn(foot, "Leave Feedback", self.open_feedback, color=SURFACE, pady=4).pack(fill="x")
-        tk.Label(foot, text=f"made by domore100\nv{APP_VERSION}", bg=SIDEBAR, fg=FG_DIM,
+        tk.Label(foot, text=f"made by somore100\nv{APP_VERSION}", bg=SIDEBAR, fg=FG_DIM,
                  font=("Segoe UI", 8)).pack(pady=(8, 0))
 
         self._content = tk.Frame(self.root, bg=BG)

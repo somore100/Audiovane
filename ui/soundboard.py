@@ -294,6 +294,9 @@ class SoundboardMixin:
         voices = {}
         voice_box = ttk.Combobox(r, textvariable=voice, state="readonly", width=34)
         voice_box.pack(side="left", padx=6)
+        self._btn(r, "\u25b6", lambda: self._sample_voice(
+            soundboard.ENGINES[engine.get()], voices.get(voice.get()), self._sb_say),
+            color=SURFACE, fg=CYAN, padx=8, pady=0).pack(side="left")
 
         def fill_voices(wanted=None):
             voices.clear()

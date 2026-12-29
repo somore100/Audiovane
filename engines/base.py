@@ -87,6 +87,7 @@ class EngineSpec:
     #   run the engine (setup_help says what to do), or None.
     problem: Optional[Callable[[], Optional[str]]] = None
     setup_help: str = ""
+    setup_command: Optional[Callable[[], str]] = None
 
     # list_voices() -> list[str]
     #   Speaker/voice IDs this engine offers, or [] for a single-voice
