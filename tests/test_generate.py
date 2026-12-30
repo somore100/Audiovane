@@ -27,6 +27,11 @@ class GenerateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate.pick(VOICES, "kokoro", None)
 
+    def test_files_are_named_like_the_app_names_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(os.path.basename(generate.new_file(d)), "ai_voice1.wav")
+            self.assertEqual(os.path.basename(generate.new_file(d)), "ai_voice2.wav")
+
     def test_own_recording_by_name(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "jamal.wav")

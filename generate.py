@@ -12,7 +12,6 @@ import os
 import re
 import shutil
 import sys
-import time
 
 ENGINES = ("kokoro", "vctk", "xtts", "qwen3")
 
@@ -72,12 +71,15 @@ def pick(voices, model, voice):
 
 
 def new_file(folder):
-    stem = os.path.join(folder, "speech_" + time.strftime("%Y%m%d_%H%M%S"))
-    path, n = stem + ".wav", 1
-    while os.path.exists(path):
-        n += 1
-        path = f"{stem}_{n}.wav"
-    return path
+    """Take the next free ai_voiceN.wav, the same names Save Audio uses."""
+    n = 1
+    while True:
+        path = os.path.join(folder, f"ai_voice{n}.wav")
+        try:
+            open(path, "xb").close()
+            return path
+        except FileExistsError:
+            n += 1
 
 
 def run(a):
@@ -108,17 +110,16 @@ def run(a):
     if a.say and engine != "qwen3":
         print(f"Note: --say only works with qwen3; {engine} ignores it.", file=sys.stderr)
 
-    if a.out:
-        out = os.path.abspath(os.path.expanduser(a.out))
-    else:
-        os.makedirs(folder, exist_ok=True)
-        out = new_file(folder)
+    if not a.out:
+        os.makedirs(folder, exist_ok=True)      # fail now, not after the model has run
 
     if recording:
         made = backend.clone(text, recording, a.language, a.speed, a.pitch, a.volume)
     else:
         made = backend.tts(text, engine, voice, a.language, a.speed, a.pitch, a.volume, 0.0,
                            style=a.say)
+    # the name is taken only now, so a failed run leaves no empty file
+    out = os.path.abspath(os.path.expanduser(a.out)) if a.out else new_file(folder)
     shutil.move(made, out)
     print(out)
 
