@@ -156,6 +156,18 @@ Endpoints: `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translatio
 
 **Start automatically / without a window:** in the Local API section, *Start when the app opens* turns the server on at launch, and *When I log in to this computer* can open the app, or **run the engine in the background with no window at all** (`Audiovane --headless`). Open the app any time and its window attaches to the running engine; closing the window leaves the engine running, and *Stop background engine* ends it. This starts at login, not before you sign in. Everything the app prints is also written, with timestamps, to `app.log` in the settings folder (*Open log* button), which is how you check a background run.
 
+## ⌨️ Command line (run from source)
+
+Make a WAV without opening the window:
+
+```bash
+./venv/bin/python generate.py --model xtts --voice "Damien Black" 'i love cookies!'
+./venv/bin/python generate.py --model qwen3 --voice Ryan --say "furious" 'I told you not to touch it.'
+./venv/bin/python generate.py --list
+```
+
+To copy a voice with XTTS, save a recording as `Documents/Audiovane/voices/jamal.wav` and use `--voice jamal`. Only copy voices you have permission to use. Each run loads the model again, so the first words take a while.
+
 ## 🤖 MCP server (use it from Claude and other AI tools)
 
 `mcp_server.py` lets MCP clients such as Claude Code or Claude Desktop use your local voices: *"say this out loud with Audiovane"*, *"transcribe this recording"*. It is a small bridge to the Local API (no extra pip package), reads the port and key the app saved, and starts the app in the background if it is not running.

@@ -67,7 +67,30 @@ class _ApiBackend:
     def voices(self):
         return _voice_catalog()
 
-    def tts(self, text, model, voice, language, speed, pitch, volume, depth):
+    def clone(self, text, recording, language, speed, pitch, volume):
+        """Speak in the voice of a recording. For generate.py only: the Local API must
+        never let a caller name a file (see tts below)."""
+        from engines.coqui_xtts import CLONE_PREFIX
+        if not self._installed("xtts"):
+            raise ValueError("XTTS is not installed. Download it in Models & Setup.")
+        if not _engine_tos_already_agreed("xtts"):
+            raise ValueError("Use XTTS once in the app and accept its license first.")
+        os.environ["COQUI_TOS_AGREED"] = "1"
+        tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False); tmp.close()
+        try:
+            l = str(language or "en").strip()
+            l = LANG_XTTS.get(l.title(), l.lower())
+            TTS_ENGINES["xtts"].synthesize(text, CLONE_PREFIX + recording, tmp.name,
+                                           l if l in XTTS_SUPPORTED else "en")
+            import audio_fx
+            audio_fx.apply_fx(tmp.name, speed, pitch, volume=volume)
+        except Exception:
+            try: os.remove(tmp.name)
+            except OSError: pass
+            raise
+        return tmp.name
+
+    def tts(self, text, model, voice, language, speed, pitch, volume, depth, style=None):
         import api_server
         installed = [k for k in ("kokoro", "vctk", "xtts", "qwen3") if self._installed(k)]
         if not installed:
@@ -120,7 +143,9 @@ class _ApiBackend:
             lang = next((c for c, n in QWEN_LANGUAGES.items() if l.lower() in (c, n.lower())), None)
         tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False); tmp.close()
         try:
-            if key in ("xtts", "qwen3"):
+            if key == "qwen3":
+                TTS_ENGINES[key].synthesize(text, sel, tmp.name, lang, style=style)
+            elif key == "xtts":
                 TTS_ENGINES[key].synthesize(text, sel, tmp.name, lang)
             else:
                 TTS_ENGINES[key].synthesize(text, sel, tmp.name)

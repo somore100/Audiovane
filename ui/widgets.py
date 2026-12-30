@@ -7,6 +7,26 @@ from prefs import _open_folder, _prefs_load, _prefs_set
 from theme import BG, BLUE, BORDER, CARD, CYAN, FG, FG_DIM, PURPLE, SURFACE
 
 
+# Shown when the mouse rests on a slider's name.
+HINTS = {
+    "Speed": "How fast the voice talks. 100% is normal.",
+    "Pitch": "Higher or lower, in semitones. 0 is unchanged.",
+    "Volume": "How loud the whole recording is.",
+    "Expression": "How big the swings in the voice are. With Kokoro it also acts out the words "
+                  "you mark. With other voices it only widens the rise and fall of the pitch: "
+                  "it does not make them angrier. For Qwen3, say how strong in 'How to say it'.",
+    "Tone": "Kokoro only: how far the pitch moves on stressed words.",
+    "Loudness": "Kokoro only: how much louder stressed words get.",
+    "Pace": "Kokoro only: how much words speed up and slow down.",
+    "their speed": "Speed for the selected text only.",
+    "their pitch": "Pitch for the selected text only.",
+    "Depth": "Plus sounds bigger and deeper, minus smaller and lighter. The pitch stays.",
+    "Bass": "More or less of the low end.",
+    "Echo": "How strong the repeats are. 0 is off.",
+    "Echo gap": "Time between the repeats.",
+}
+
+
 class ScrollableFrame(tk.Frame):
     """A page that scrolls, with a scrollbar only while there is something to scroll."""
     def __init__(self, parent, **kw):
@@ -121,12 +141,47 @@ class WidgetsMixin:
     def _slider_row(self, parent, label, var, lo, hi, scale, fmt, unit, reset=None, length=230):
         """Label, slider, exact value and Reset. Returns the slider."""
         r = self._row(parent, label, pady=2)
+        hint = HINTS.get(label.strip().rstrip(":"))
+        if hint:
+            self._hint(r.winfo_children()[0], hint)
         slider = ttk.Scale(r, from_=lo, to=hi, orient="horizontal", variable=var, length=length)
         slider.pack(side="left", padx=(0, 8))
         self._value_entry(r, var, lo, hi, scale, fmt, unit)
         if reset is not None:
             self._link(r, "Reset", lambda: var.set(reset)).pack(side="left", padx=(4, 0))
         return slider
+
+    def _hint(self, widget, text, delay=450):
+        """Explain `widget` in a small box above it while the mouse rests there."""
+        box, wait = [None], [None]
+
+        def hide(*_):
+            if wait[0] is not None:
+                widget.after_cancel(wait[0]); wait[0] = None
+            if box[0] is not None:
+                box[0].destroy(); box[0] = None
+
+        def show():
+            wait[0] = None
+            tip = box[0] = tk.Toplevel(widget)
+            tip.wm_overrideredirect(True)
+            tk.Label(tip, text=text, bg=SURFACE, fg=FG, font=("Segoe UI", 9), justify="left",
+                     wraplength=320, padx=9, pady=6, highlightthickness=1,
+                     highlightbackground=BORDER).pack()
+            tip.update_idletasks()
+            y = widget.winfo_rooty() - tip.winfo_reqheight() - 4
+            if y < 0:                               # no room above: below it
+                y = widget.winfo_rooty() + widget.winfo_height() + 4
+            x = min(widget.winfo_rootx(), widget.winfo_screenwidth() - tip.winfo_reqwidth())
+            tip.wm_geometry(f"+{max(x, 0)}+{y}")
+
+        def enter(*_):
+            hide()
+            wait[0] = widget.after(delay, show)
+
+        widget.bind("<Enter>", enter, add="+")
+        for event in ("<Leave>", "<ButtonPress>", "<Unmap>", "<Destroy>"):
+            widget.bind(event, hide, add="+")
 
     def _optional(self, parent, bg=CARD):
         """A part of a page that comes and goes. Returns (frame to fill, show(bool))."""

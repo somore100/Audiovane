@@ -146,8 +146,11 @@ class TTSTabMixin(VoiceSamplesMixin):
         qsrow = self._row(self._qwen_panel, "How to say it:")
         self.qwen_style_var = tk.StringVar(value="")
         self._entry(qsrow, self.qwen_style_var, 52).pack(side="left")
+        self._hint(qsrow.winfo_children()[0],
+                   "Acting directions for the whole text. Say the feeling and how strong it is: "
+                   "'a bit annoyed' or 'screaming with rage'.")
         self._label(self._qwen_panel,
-                    'Plain words, for example "furious, shouting" or "slow sarcastic whisper". '
+                    'Plain words, and how strong: "a little annoyed" or "screaming with rage". '
                     "Empty is a normal read.",
                     fg=FG_DIM, font=("Segoe UI",8), justify="left", wraplength=600).pack(anchor="w")
         self._qwen_note = self._label(self._qwen_panel, "", fg=YELLOW, font=("Segoe UI",8))
