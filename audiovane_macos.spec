@@ -96,7 +96,7 @@ a = Analysis(
         'bundle_check', 'audio_fx', 'live_pitch', 'curve_editor', 'voice_finder', 'api_server',
         # the app itself, split out of main.py
         'appconfig', 'theme', 'languages', 'prefs', 'speech_models', 'mic_input', 'virtual_mic',
-        'api_backend', 'ui', 'ui.widgets', 'ui.settings', 'ui.microphone', 'ui.effects',
+        'api_backend', 'hardware', 'ui', 'ui.widgets', 'ui.settings', 'ui.microphone', 'ui.effects',
         'ui.tts_tab', 'ui.voice_samples', 'ui.stt_tab', 'ui.captions_tab', 'ui.translator_tab', 'ui.voice_changer', 'ui.soundboard', 'ui.shell', 'ui.style', 'voice_presets', 'expression', 'delivery', 'kokoro_control', 'soundboard',
         'ui.models_panel', 'ui.vosk_panel', 'ui.api_panel',
         'TTS', 'TTS.api', 'TTS.tts', 'TTS.tts.configs.xtts_config',

@@ -17,6 +17,7 @@ import wave
 import numpy as np
 
 import delivery
+import hardware
 from .base import EngineSpec
 from .kokoro import split_text
 
@@ -132,6 +133,42 @@ def _fetch(url, dest, size, progress):
     os.replace(tmp, dest)       # only a finished file gets the real name
 
 
+def _load(folder):
+    """Load the model: in full if it fits on the graphics card, else a smaller copy
+    of the same files (8 or 4 bit). All of them follow "How to say it"."""
+    import torch
+    from qwen_tts import Qwen3TTSModel
+    if not torch.cuda.is_available():
+        print("[AVS] loading Qwen3-TTS on the CPU (slow)")
+        return Qwen3TTSModel.from_pretrained(folder, device_map="cpu", dtype=torch.float32)
+    free = torch.cuda.mem_get_info()[0]
+    can_shrink = importlib.util.find_spec("bitsandbytes") is not None
+    sizes = [16, 8, 4] if can_shrink else [16]
+    if can_shrink:
+        sizes = sizes[sizes.index(hardware.qwen_bits(free) or 4):]
+    for bits in sizes:
+        options = {"device_map": "cuda:0", "dtype": torch.bfloat16}
+        if bits < 16:
+            from transformers import BitsAndBytesConfig
+            # Stay exact: the output layers, and the parts that turn codes into sound.
+            keep = ["lm_head", "codec_head", "encoder", "decoder"]
+            options["quantization_config"] = (
+                BitsAndBytesConfig(load_in_8bit=True, llm_int8_skip_modules=keep) if bits == 8 else
+                BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                   bnb_4bit_compute_dtype=torch.bfloat16,
+                                   llm_int8_skip_modules=keep))
+        print(f"[AVS] loading Qwen3-TTS on the GPU, {bits}-bit ({free / hardware.GB:.1f} GB free)")
+        try:
+            return Qwen3TTSModel.from_pretrained(folder, **options)
+        except torch.cuda.OutOfMemoryError:
+            print(f"[AVS] the {bits}-bit copy does not fit")
+        torch.cuda.empty_cache()             # outside "except": the failed load is released
+    hint = ("" if can_shrink else
+            " Installing bitsandbytes lets Audiovane load a smaller copy.")
+    raise RuntimeError("Not enough free graphics memory for Qwen3-TTS. Close programs that "
+                       "use the card, or use a Kokoro voice." + hint)
+
+
 def build(models_base):
     folder = os.path.join(models_base, "qwen3")
 
@@ -166,13 +203,7 @@ def build(models_base):
                 raise RuntimeError(f"{why} {SETUP_HELP}\n{setup_command()}")
             if not files_present(folder):
                 raise RuntimeError("Qwen3-TTS is not downloaded. Get it in Models & Setup.")
-            import torch
-            from qwen_tts import Qwen3TTSModel
-            gpu = torch.cuda.is_available()
-            print(f"[AVS] loading Qwen3-TTS on the {'GPU' if gpu else 'CPU (slow)'}")
-            _instance = Qwen3TTSModel.from_pretrained(
-                folder, device_map="cuda:0" if gpu else "cpu",
-                dtype=torch.bfloat16 if gpu else torch.float32)
+            _instance = _load(folder)
         return _instance
 
     def list_voices():

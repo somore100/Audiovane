@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import downloads
+import hardware
 import model_lock
 import speech_models
 from appconfig import (TTS_ENGINES, WHISPER_MODEL_DIR, _MODELS_BASE,
@@ -128,7 +129,8 @@ class ModelsPanelMixin:
         actions = self._card(page)
         br = tk.Frame(actions, bg=CARD); br.pack(fill="x")
         self._btn(br, "Download Missing", self._download_missing, color=GREEN, fg=BG, bold=True, padx=18).pack(side="left", padx=(0,8))
-        self._btn(br, "Check All",        self._check_models,    color=SURFACE).pack(side="left")
+        self._btn(br, "Check All",        self._check_models,    color=SURFACE).pack(side="left", padx=(0,8))
+        self._btn(br, "Test hardware",    self._test_hardware,   color=SURFACE).pack(side="left")
         # Progress (hidden while idle)
         self._dl_label, self._dl_bar = self._prog_widgets(actions, "Loading")
 
@@ -268,7 +270,7 @@ class ModelsPanelMixin:
         for text, colour in ((why, YELLOW), (spec.setup_help, FG)):
             tk.Label(top, text=text, bg=CARD, fg=colour, font=("Segoe UI", 10),
                      wraplength=560, justify="left", anchor="w").pack(fill="x", padx=14, pady=(12, 0))
-        box = tk.Text(top, bg=SURFACE, fg=FG, font=("TkFixedFont", 9), relief="flat",
+        box = tk.Text(top, bg=SURFACE, fg=FG, font="TkFixedFont", relief="flat",
                       width=76, height=7, wrap="word", padx=8, pady=6, highlightthickness=0)
         box.insert("1.0", command)
         box.config(state="disabled")          # still selectable
@@ -284,6 +286,48 @@ class ModelsPanelMixin:
         button.pack(side="left")
         self._btn(bar, "Close", top.destroy, color=SURFACE, padx=10).pack(side="right")
         top.bind("<Escape>", lambda e: top.destroy())
+
+
+    def _test_hardware(self):
+        """Show what this computer has and which features it can run."""
+        top = tk.Toplevel(self.root, bg=CARD)
+        top.title("Test hardware")
+        top.transient(self.root)
+        box = tk.Text(top, bg=SURFACE, fg=FG, font="TkFixedFont", relief="flat",
+                      width=96, height=20, wrap="word", padx=10, pady=8, highlightthickness=0)
+        box.pack(fill="both", expand=True, padx=14, pady=(12, 8))
+        bar = tk.Frame(top, bg=CARD)
+        bar.pack(fill="x", padx=14, pady=(0, 12))
+
+        def fill(text):
+            if not box.winfo_exists():      # closed while it was still looking
+                return
+            box.config(state="normal")
+            box.delete("1.0", "end")
+            box.insert("1.0", text)
+            box.config(state="disabled")
+
+        def copy():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(box.get("1.0", "end-1c"))
+            self.root.update()
+            button.config(text="Copied")
+
+        def work():
+            try:
+                spec = TTS_ENGINES.get("qwen3")
+                why = spec.problem() if spec and spec.problem else None
+                text = hardware.report(hardware.collect(_MODELS_BASE), why)
+            except Exception as e:
+                text = f"Could not test this computer: {e}"
+            self.root.after(0, fill, text)
+
+        button = self._btn(bar, "Copy", copy, color=BLUE, padx=14)
+        button.pack(side="left")
+        self._btn(bar, "Close", top.destroy, color=SURFACE, padx=10).pack(side="right")
+        top.bind("<Escape>", lambda e: top.destroy())
+        fill("Looking at this computer...")
+        threading.Thread(target=work, daemon=True).start()
 
 
     def _ensure_engine_tos(self, key):

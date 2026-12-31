@@ -62,6 +62,8 @@ pip install --no-deps qwen-tts==0.1.1
 
 Then restart the app, choose **Models & Setup → Qwen3-TTS voices → Install**, and pick **Qwen3-TTS** as the engine on the Text-to-Speech tab. The first command moves `transformers` to 4.57.3, and `coqui-tts` (which VCTK and XTTS run on) to a release that accepts it, so check those still work. To go back: `pip install -r requirements.txt "coqui-tts[codec,languages]<0.27.3"`.
 
+With less than about 5 GB of free graphics memory, Audiovane loads a smaller 8-bit or 4-bit copy of the same download (using `bitsandbytes`), which still takes directions but may sound a little different.
+
 Shape the result after it is generated:
 
 * **Speed, Pitch, Volume** sliders - or just type an exact value (`150` = 150 %)
