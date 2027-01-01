@@ -13,7 +13,7 @@ HINTS = {
     "Pitch": "Higher or lower, in semitones. 0 is unchanged.",
     "Volume": "How loud the whole recording is.",
     "Expression": "How big the swings in the voice are. With Kokoro it also acts out the words "
-                  "you mark. With other voices it only widens the rise and fall of the pitch: "
+                  "you mark. With other voices it widens the rise and fall of pitch and volume: "
                   "it does not make them angrier. For Qwen3, say how strong in 'How to say it'.",
     "Tone": "Kokoro only: how far the pitch moves on stressed words.",
     "Loudness": "Kokoro only: how much louder stressed words get.",

@@ -1,8 +1,9 @@
-"""Bigger ups and downs in the tone of finished speech (numpy only).
+"""Bigger ups and downs in the tone and volume of finished speech (numpy only).
 
 Used for voices without word control (Kokoro shapes each word itself, see
 delivery.py). It moves the pitch period by period, so the length and the voice
-stay the same.
+stay the same. Volume: what the voice already says louder gets louder still,
+and what it says softly gets softer.
 """
 import os
 
@@ -13,6 +14,12 @@ import numpy as np
 _HOP_S, _FRAME_S = 0.01, 0.04
 _FMIN, _FMAX = 60.0, 450.0
 _PHRASE_STEPS = (2.0, -1.5, 1.0, -2.0, 2.5, -1.0)      # semitones, one per phrase
+
+# ---- bigger volume swings --------------------------------------------------
+
+_SWING = 0.8                    # at full amount, 5 dB above usual becomes 9 dB
+_LIFT_DB, _DROP_DB = 5.0, 6.0   # the most a moment is raised or lowered
+_PAUSE_DB = 30.0                # this far under usual is a pause: left alone
 
 
 def pitch_track(y, sr):
@@ -111,6 +118,26 @@ class Widener:
         self.amount = min(max(float(amount), 0.0), 1.0)
         self.base = None                # the speaker's usual pitch, from the first stretch
         self.phrase = 0
+        self.level = None               # and usual loudness, in dB
+
+    def swing(self, y):
+        """Louder moments louder, softer ones softer, about a word at a time."""
+        hop = max(int(self.sr * _HOP_S), 1)
+        count = -(-len(y) // hop)
+        power = np.array([np.mean(y[i * hop:(i + 1) * hop] ** 2) for i in range(count)])
+        window = np.ones(15) / 15                                   # 150 ms
+        db = 10 * np.log10(np.convolve(np.pad(power, 7, mode="edge"), window, mode="valid") + 1e-12)
+        speech = db > max(db.max() - _PAUSE_DB, -60.0)
+        if not speech.any():
+            return y
+        if self.level is None:
+            self.level = float(np.median(db[speech]))
+        off = db - self.level
+        gain = np.clip(_SWING * off, -_DROP_DB, _LIFT_DB) * np.clip((off + _PAUSE_DB) / 10, 0.0, 1.0)
+        gain = np.convolve(np.pad(self.amount * gain, 7, mode="edge"), window, mode="valid")
+        out = y * 10 ** (np.interp(np.arange(len(y)), np.arange(count) * hop + hop / 2, gain) / 20)
+        over = np.abs(out) > 0.85                                   # soft limit: no clipping
+        return np.where(over, np.sign(out) * (0.85 + 0.14 * np.tanh((np.abs(out) - 0.85) / 0.14)), out)
 
     def process(self, y):
         y = np.asarray(y, dtype=np.float64)
@@ -118,8 +145,8 @@ class Widener:
             return y
         f0 = pitch_track(y, self.sr)
         voiced = f0 > 0
-        if not voiced.any():
-            return y
+        if not voiced.any():                    # a whisper has no pitch, but has volume
+            return self.swing(y)
         if self.base is None:
             self.base = float(np.median(f0[voiced]))
         move = np.zeros(len(f0))
@@ -141,11 +168,11 @@ class Widener:
         move = np.convolve(move, np.ones(5) / 5, mode="same")
         ratio = 2 ** (move / 12)
         ratio[voiced] = np.clip(ratio[voiced] * f0[voiced], _FMIN + 5, _FMAX - 10) / f0[voiced]
-        return _repitch(y, self.sr, f0, ratio)
+        return self.swing(_repitch(y, self.sr, f0, ratio))
 
 
 def apply_file(path, amount):
-    """Widen the pitch swings of the WAV at `path`. Works in stretches of about
+    """Widen the pitch and volume swings of the WAV at `path`. Works in stretches of about
     half a minute, cut where it is quiet: a long text makes hours of audio."""
     if float(amount) < 0.01:
         return

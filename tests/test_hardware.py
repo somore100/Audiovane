@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hardware
@@ -41,6 +42,10 @@ class HardwareTest(unittest.TestCase):
                          [("RTX 3060", 12288 * 1024 ** 2, 100 * 1024 ** 2)])
         self.assertEqual(hardware.parse_apps("7, 100, /usr/bin/a\n8, 900, python\n9, 5, me\n", 9),
                          [(8, "python", 900 * 1024 ** 2), (7, "a", 100 * 1024 ** 2)])
+
+    def test_a_program_listed_as_exe_gets_its_name(self):
+        with mock.patch.object(hardware, "process_name", lambda pid: "discord"):
+            self.assertEqual(hardware.parse_apps("7, 100, /proc/self/exe\n", 9)[0][1], "discord")
 
     def test_report_names_who_holds_the_card(self):
         text = hardware.report(info(apps=[(4696, "python3", 6 * GB)]))

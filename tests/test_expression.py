@@ -156,6 +156,19 @@ class PitchTests(unittest.TestCase):
         quiet = np.zeros(SR)
         np.testing.assert_array_equal(expression.Widener(SR, 1.0).process(quiet), quiet)
 
+    def test_loud_gets_louder_and_soft_softer(self):
+        x = np.concatenate([0.5 * hum(1.0), hum(1.0), 2.0 * hum(1.0), np.zeros(SR)])
+        y = expression.Widener(SR, 1.0).swing(x)
+
+        def level(a, second):
+            return np.sqrt(np.mean(a[int((second + 0.2) * SR):int((second + 0.8) * SR)] ** 2))
+
+        self.assertLess(level(y, 0), 0.8 * level(x, 0))
+        self.assertAlmostEqual(level(y, 1), level(x, 1), delta=0.05 * level(x, 1))
+        self.assertGreater(level(y, 2), 1.2 * level(x, 2))
+        self.assertLessEqual(np.max(np.abs(y)), 0.99)
+        np.testing.assert_array_equal(y[int(3.3 * SR):], 0.0)
+
     def test_a_long_file_is_done_in_stretches(self):
         x = np.concatenate([np.concatenate([hum(4.0), np.zeros(SR // 2)]) for _ in range(15)])
         with tempfile.TemporaryDirectory() as folder:

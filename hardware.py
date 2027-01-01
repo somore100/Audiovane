@@ -70,6 +70,20 @@ def parse_gpus(text):
     return out
 
 
+def process_name(pid):
+    """nvidia-smi says "exe" for programs started as /proc/self/exe (browsers,
+    Electron apps): use the name of the program file, else the process name."""
+    try:
+        return os.path.basename(os.readlink(f"/proc/{pid}/exe"))
+    except OSError:
+        pass
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as f:
+            return f.read().strip() or "exe"
+    except OSError:
+        return "exe"
+
+
 def parse_apps(text, own_pid):
     """(pid, program, bytes) of other programs holding graphics memory, biggest first."""
     out = []
@@ -80,7 +94,8 @@ def parse_apps(text, own_pid):
         except (IndexError, ValueError):
             continue
         if pid != own_pid:
-            out.append((pid, os.path.basename(",".join(parts[2:])), used))
+            name = os.path.basename(",".join(parts[2:]))
+            out.append((pid, process_name(pid) if name == "exe" else name, used))
     return sorted(out, key=lambda a: -a[2])
 
 
