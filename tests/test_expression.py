@@ -169,6 +169,13 @@ class PitchTests(unittest.TestCase):
         self.assertLessEqual(np.max(np.abs(y)), 0.99)
         np.testing.assert_array_equal(y[int(3.3 * SR):], 0.0)
 
+    def test_hiss_is_not_turned_up(self):
+        hiss = 0.3 * np.random.default_rng(1).standard_normal(SR)
+        x = np.concatenate([hum(2.0), hiss])
+        y = expression.Widener(SR, 1.0).swing(x)
+        part = slice(int(2.3 * SR), int(2.8 * SR))
+        self.assertLess(np.sqrt(np.mean(y[part] ** 2)), 1.05 * np.sqrt(np.mean(x[part] ** 2)))
+
     def test_a_long_file_is_done_in_stretches(self):
         x = np.concatenate([np.concatenate([hum(4.0), np.zeros(SR // 2)]) for _ in range(15)])
         with tempfile.TemporaryDirectory() as folder:
