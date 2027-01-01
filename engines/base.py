@@ -88,6 +88,13 @@ class EngineSpec:
     problem: Optional[Callable[[], Optional[str]]] = None
     setup_help: str = ""
     setup_command: Optional[Callable[[], str]] = None
+    # venv_command() -> str | None: the packages are already in this folder's
+    #   venv, and this is how to start from it (shown instead of installing).
+    # In a downloaded build the packages cannot be added: what to tell the user.
+    build_help: str = ""
+    source_url: str = ""
+    venv_help: str = ""
+    venv_command: Optional[Callable[[], Optional[str]]] = None
 
     # list_voices() -> list[str]
     #   Speaker/voice IDs this engine offers, or [] for a single-voice

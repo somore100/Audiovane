@@ -158,6 +158,17 @@ class SetupCommandTest(unittest.TestCase):
         self.assertIn(sys.executable, command)
         self.assertTrue(os.path.isfile(os.path.join(qwen3.APP_DIR, "requirements-qwen3.txt")))
 
+    def test_points_at_a_venv_that_already_has_it(self):
+        with tempfile.TemporaryDirectory() as app:
+            venv = os.path.join(app, "venv")
+            os.makedirs(os.path.join(venv, "bin"))
+            open(os.path.join(venv, "bin", "python"), "w").close()
+            self.assertIsNone(qwen3.venv_command(app, windows=False))      # not installed there
+            os.makedirs(os.path.join(venv, "lib", "python3.12", "site-packages", "qwen_tts"))
+            command = qwen3.venv_command(app, windows=False)
+            self.assertTrue(command.startswith(os.path.join(venv, "bin", "python") + " "))
+            self.assertIsNone(qwen3.venv_command(app, windows=False, prefix=venv))   # already in it
+
 
 if __name__ == "__main__":
     unittest.main()

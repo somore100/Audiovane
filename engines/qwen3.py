@@ -5,6 +5,7 @@ Optional. It needs the packages in requirements-qwen3.txt and a ~4.5 GB model
 that is only downloaded when asked for in Models & Setup. An NVIDIA GPU is
 strongly recommended: on the CPU it works but is very slow.
 """
+import glob
 import importlib.metadata
 import importlib.util
 import os
@@ -57,6 +58,12 @@ LANGUAGES = {"en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETUP_HELP = "Run this in a terminal, then restart Audiovane:"
+VENV_HELP = ("The venv in this folder already has it, but Audiovane was started with another "
+             "Python. Nothing to install: close Audiovane and start it like this:")
+BUILD_HELP = ("This can't be added to a downloaded build of Audiovane. To use it, run Audiovane "
+              "from source: follow \"Run from source\", then \"Optional: Qwen3-TTS\", on the "
+              "project page:")
+SOURCE_URL = "https://github.com/somore100/Audiovane#run-from-source"
 
 
 def setup_command(python=None, app_dir=APP_DIR, windows=None):
@@ -74,6 +81,26 @@ def setup_command(python=None, app_dir=APP_DIR, windows=None):
         return f"{pip} -r {quote(req)}\n{pip} --no-deps qwen-tts==0.1.1"
     pip = f"{shlex.quote(python)} -m pip install"
     return f"{pip} -r {shlex.quote(req)} && {pip} --no-deps qwen-tts==0.1.1"
+
+
+def venv_command(app_dir=APP_DIR, windows=None, prefix=None):
+    """How to start Audiovane from its own venv, if that already has Qwen3-TTS
+    and this run is not using it (started with a plain `python3`). Else None."""
+    windows = os.name == "nt" if windows is None else windows
+    prefix = os.path.realpath(prefix or sys.prefix)
+    for name in ("venv", ".venv"):
+        root = os.path.join(app_dir, name)
+        python = os.path.join(root, "Scripts", "python.exe") if windows else os.path.join(root, "bin", "python")
+        packages = (os.path.join("Lib", "site-packages") if windows
+                    else os.path.join("lib", "python*", "site-packages"))
+        if (os.path.realpath(root) == prefix or not os.path.isfile(python)
+                or not glob.glob(os.path.join(glob.escape(root), packages, "qwen_tts"))):
+            continue
+        script = os.path.join(app_dir, "main.py")
+        if windows:                               # PowerShell
+            return "& " + " ".join("'" + s.replace("'", "''") + "'" for s in (python, script))
+        return f"{shlex.quote(python)} {shlex.quote(script)}"
+    return None
 
 
 _instance = None
@@ -200,6 +227,9 @@ def build(models_base):
                 if getattr(sys, "frozen", False):
                     raise RuntimeError("Qwen3-TTS is not included in downloadable builds. "
                                        "Run Audiovane from source to use it.")
+                start = venv_command()
+                if start:
+                    raise RuntimeError(f"{why} {VENV_HELP}\n{start}")
                 raise RuntimeError(f"{why} {SETUP_HELP}\n{setup_command()}")
             if not files_present(folder):
                 raise RuntimeError("Qwen3-TTS is not downloaded. Get it in Models & Setup.")
@@ -240,6 +270,10 @@ def build(models_base):
         problem=problem,
         setup_help=SETUP_HELP,
         setup_command=setup_command,
+        build_help=BUILD_HELP,
+        source_url=SOURCE_URL,
+        venv_help=VENV_HELP,
+        venv_command=venv_command,
         is_installed=is_installed,
         download=download,
         list_voices=list_voices,

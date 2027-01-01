@@ -53,7 +53,7 @@ XTTS-v2 is under Coqui's **CPML license, which does not allow commercial use** w
 
 #### Optional: Qwen3-TTS (voices that take directions)
 
-A fourth engine for acted speech: nine preset voices (two of them native English) that follow a plain instruction such as `furious, shouting` or `slow sarcastic whisper`, in 10 languages. It is Apache 2.0, about 4.5 GB, and really needs an NVIDIA GPU; on the CPU it works but is very slow. It runs from source only, not from the downloadable builds, and it is new and little tested.
+A fourth engine for acted speech: nine preset voices (two of them native English) that follow a plain instruction such as `furious, shouting` or `slow sarcastic whisper`, in 10 languages. It is Apache 2.0, about 4.5 GB, and really needs an NVIDIA GPU; on the CPU it works but is very slow. It runs from source only, not from the downloadable builds (set that up first, see [Run from source](#run-from-source)), and it is new and little tested.
 
 ```bash
 pip install -r requirements-qwen3.txt

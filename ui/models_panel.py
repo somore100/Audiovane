@@ -247,11 +247,10 @@ class ModelsPanelMixin:
         btn.config(text="Install", command=lambda k=key: self._download_one(k))
         if why:
             self._set_model_status(key, False, "Not included" if frozen else "Needs setup")
-            if frozen:
-                btn.pack_forget()
-            else:
-                btn.config(text="How to add",
-                           command=lambda s=spec, w=why: self._show_setup(s, w))
+            if frozen:              # the reason (a missing package) means nothing here
+                why = "Not included in this download."
+            btn.config(text="How to add",
+                       command=lambda s=spec, w=why: self._show_setup(s, w))
         else:
             ok = spec.is_installed()
             self._set_model_status(key, ok, "Ready" if ok else "Optional")
@@ -262,12 +261,18 @@ class ModelsPanelMixin:
 
     def _show_setup(self, spec, why):
         """How to add an optional engine's packages, with the command ready to copy."""
-        command = spec.setup_command()
+        copy_label = "Copy command"
+        if getattr(sys, "frozen", False):
+            command, help_text, copy_label = spec.source_url, spec.build_help, "Copy link"
+        else:
+            start = spec.venv_command() if spec.venv_command else None
+            command = start or spec.setup_command()
+            help_text = spec.venv_help if start else spec.setup_help
         top = tk.Toplevel(self.root, bg=CARD)
         top.title(spec.display_name)
         top.transient(self.root)
         top.resizable(False, False)
-        for text, colour in ((why, YELLOW), (spec.setup_help, FG)):
+        for text, colour in ((why, YELLOW), (help_text, FG)):
             tk.Label(top, text=text, bg=CARD, fg=colour, font=("Segoe UI", 10),
                      wraplength=560, justify="left", anchor="w").pack(fill="x", padx=14, pady=(12, 0))
         box = tk.Text(top, bg=SURFACE, fg=FG, font="TkFixedFont", relief="flat",
@@ -282,7 +287,7 @@ class ModelsPanelMixin:
             self.root.clipboard_clear(); self.root.clipboard_append(command); self.root.update()
             button.config(text="Copied")
 
-        button = self._btn(bar, "Copy command", copy, color=BLUE, padx=10)
+        button = self._btn(bar, copy_label, copy, color=BLUE, padx=10)
         button.pack(side="left")
         self._btn(bar, "Close", top.destroy, color=SURFACE, padx=10).pack(side="right")
         top.bind("<Escape>", lambda e: top.destroy())
